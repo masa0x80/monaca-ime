@@ -1,6 +1,6 @@
 # monaca-ime
 
-自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と、ニューラルモデル [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)（CC BY-SA 4.0）を使う。ユーザー辞書と予測変換はまだない。
+自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と、ニューラルモデル [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)（CC BY-SA 4.0）を使う。予測変換はまだない。
 
 ## 必要なもの
 
@@ -43,6 +43,19 @@ Ctrl + j / k / l / ; は、候補選択中は変換範囲だけに効く。続�
 読みの一部だけの候補を確定すると、残りを続けて変換する。
 
 `nn` で「ん」になる。「こんな」は `konnna` と打つ。
+
+## ユーザー辞書
+
+入力メニューの「ユーザー辞書を開く」で `~/Library/Application Support/Monaca/dictionary.tsv` を開き、読みと単語をタブで区切って 1 行ずつ書く。保存すると、次の変換から使われる。
+
+```
+もなか	Monaca
+```
+
+- `#` で始まる行と、3 列目以降は無視する。Google 日本語入力や Mozc から書き出した辞書も使える
+- 読みが完全に一致すれば候補の先頭に出る。ただし、前回選んだ候補があればそちらが優先される
+- 別の場所にあるファイルへのシンボリックリンクにもできる
+- 一度確定した単語は学習にも残るため、辞書から消しても候補に出ることがある
 
 ## 学習
 

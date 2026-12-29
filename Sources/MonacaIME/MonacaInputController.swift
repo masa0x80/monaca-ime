@@ -1,6 +1,8 @@
 import AppKit
 import InputMethodKit
+import MonacaConversion
 import MonacaCore
+import UniformTypeIdentifiers
 
 /// 入力欄ごとに IMKServer が生成する。Info.plist の InputMethodServerControllerClass と名前を揃える。
 @objc(MonacaInputController)
@@ -42,11 +44,28 @@ final class MonacaInputController: IMKInputController {
     /// 入力メニューに出す項目。
     override func menu() -> NSMenu! {
         let menu = NSMenu()
-        let item = NSMenuItem(
-            title: "学習をリセット…", action: #selector(resetLearning(_:)), keyEquivalent: "")
-        item.target = self
-        menu.addItem(item)
+        for (title, action) in [
+            ("ユーザー辞書を開く", #selector(openUserDictionary(_:))),
+            ("学習をリセット…", #selector(resetLearning(_:))),
+        ] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
         return menu
+    }
+
+    @objc private func openUserDictionary(_ sender: Any?) {
+        let url = Converter.userDictionaryURL
+        // すでにあれば失敗して、中身はそのまま残る。
+        try? Data(UserDictionary.template.utf8).write(to: url, options: .withoutOverwriting)
+        // .tsv は表計算アプリに関連付いていることが多いので、テキストエディターで開く。
+        guard let editor = NSWorkspace.shared.urlForApplication(toOpen: UTType.plainText) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        NSWorkspace.shared.open(
+            [url], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
     }
 
     @objc private func resetLearning(_ sender: Any?) {

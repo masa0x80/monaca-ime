@@ -17,7 +17,7 @@ enum Converter {
         if let url,
             let converter = AzooKeyConverter(
                 dictionaryURL: url, modelURL: model, inferenceLimit: 5,
-                learningDirectoryURL: learning)
+                learningDirectoryURL: learning, userDictionaryURL: userDictionaryURL)
         {
             return converter
         }
@@ -25,13 +25,16 @@ enum Converter {
         return NoConverter()
     }()
 
+    private static let supportDirectory = URL.applicationSupportDirectory
+        .appending(path: "Monaca", directoryHint: .isDirectory)
+    static let userDictionaryURL = supportDirectory.appending(path: "dictionary.tsv")
+
     /// 入力した言葉が残るので、ほかのユーザーからは読めないようにする。
     private static func learningDirectory() -> URL? {
-        let url = URL.applicationSupportDirectory
-            .appending(path: "Monaca/Learning", directoryHint: .isDirectory)
+        let url = supportDirectory.appending(path: "Learning", directoryHint: .isDirectory)
         let permissions: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         do {
-            for directory in [url.deletingLastPathComponent(), url] {
+            for directory in [supportDirectory, url] {
                 try FileManager.default.createDirectory(
                     at: directory, withIntermediateDirectories: true)
                 try FileManager.default.setAttributes(permissions, ofItemAtPath: directory.path)
