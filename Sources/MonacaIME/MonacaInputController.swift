@@ -216,6 +216,12 @@ extension InputKey {
         case (.control, _, "e"):
             self = .moveToEnd
             return
+        case (.control, _, "d"):
+            self = .deleteForward
+            return
+        case (.control, _, "w"):
+            self = .deleteWord
+            return
         case (.control, _, "h"):
             self = .backspace
             return
@@ -242,6 +248,7 @@ extension InputKey {
         case 49: self = .space
         case 51: self = .backspace
         case 53: self = .escape
+        case 117: self = .deleteForward
         case 125: self = .down
         case 126: self = .up
         default:
