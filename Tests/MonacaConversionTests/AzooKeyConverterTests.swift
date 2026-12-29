@@ -101,10 +101,11 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appending(path: "dictionary.tsv")
+        let local = directory.appending(path: "local.tsv")
         let converter = try #require(
             AzooKeyConverter(
                 dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5,
-                learningDirectoryURL: directory, userDictionaryURL: file))
+                learningDirectoryURL: directory, userDictionaryURLs: [local, file]))
         func texts(_ reading: String) -> [String] {
             converter.candidates(for: reading, leftContext: "").map(\.text)
         }
@@ -113,6 +114,12 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         try Data("もなか\tMonaca\nもなか\tモナカ号\n".utf8).write(to: file)
         #expect(texts("もなか").prefix(2) == ["Monaca", "モナカ号"])
         #expect(texts("もなかをつかう").prefix(3).contains("Monacaを使う"))
+        // 両方の辞書を使い、先に渡したほうを優先する。
+        try Data("もなか\tモナカ号\nあいえむい\tIME\n".utf8).write(to: local)
+        #expect(texts("もなか").prefix(2) == ["モナカ号", "Monaca"])
+        #expect(texts("あいえむい").first == "IME")
+        try FileManager.default.removeItem(at: local)
+        #expect(texts("もなか").prefix(2) == ["Monaca", "モナカ号"])
         // 前回選んだ候補は、ユーザー辞書より優先される。
         converter.learn(
             try #require(

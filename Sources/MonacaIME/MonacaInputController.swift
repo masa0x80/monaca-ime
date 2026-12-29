@@ -14,6 +14,8 @@ final class MonacaInputController: IMKInputController {
         guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else {
             return false
         }
+        // 「英数」「かな」は 0x10（Ctrl+P）の文字を持ち、ターミナルでは上矢印相当になるので、アプリに渡さない。
+        if event.keyCode == 102 || event.keyCode == 104 { return true }
         let wasComposing = session.isComposing
         let response = session.handle(InputKey(event)) { Self.leftContext(in: client) }
         if let text = response.commit {
@@ -46,6 +48,7 @@ final class MonacaInputController: IMKInputController {
         let menu = NSMenu()
         for (title, action) in [
             ("ユーザー辞書を開く", #selector(openUserDictionary(_:))),
+            ("ローカル辞書を開く", #selector(openLocalDictionary(_:))),
             ("学習をリセット…", #selector(resetLearning(_:))),
         ] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -56,7 +59,17 @@ final class MonacaInputController: IMKInputController {
     }
 
     @objc private func openUserDictionary(_ sender: Any?) {
-        let url = Converter.userDictionaryURL
+        Self.openDictionary(at: Converter.userDictionaryURL)
+    }
+
+    @objc private func openLocalDictionary(_ sender: Any?) {
+        Self.openDictionary(at: Converter.localDictionaryURL)
+    }
+
+    /// なければ説明付きで作ってから開く。
+    private static func openDictionary(at url: URL) {
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         // すでにあれば失敗して、中身はそのまま残る。
         try? Data(UserDictionary.template.utf8).write(to: url, options: .withoutOverwriting)
         // .tsv は表計算アプリに関連付いていることが多いので、テキストエディターで開く。

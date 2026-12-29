@@ -17,7 +17,8 @@ enum Converter {
         if let url,
             let converter = AzooKeyConverter(
                 dictionaryURL: url, modelURL: model, inferenceLimit: 5,
-                learningDirectoryURL: learning, userDictionaryURL: userDictionaryURL)
+                learningDirectoryURL: learning,
+                userDictionaryURLs: [localDictionaryURL, userDictionaryURL])
         {
             return converter
         }
@@ -28,6 +29,9 @@ enum Converter {
     private static let supportDirectory = URL.applicationSupportDirectory
         .appending(path: "Monaca", directoryHint: .isDirectory)
     static let userDictionaryURL = supportDirectory.appending(path: "dictionary.tsv")
+    /// この Mac だけで使う辞書。同じ読みなら、ユーザー辞書より優先する。
+    static let localDictionaryURL = URL.homeDirectory
+        .appending(path: ".local/share/monaca-ime/dictionary.tsv", directoryHint: .notDirectory)
 
     /// 入力した言葉が残るので、ほかのユーザーからは読めないようにする。
     private static func learningDirectory() -> URL? {

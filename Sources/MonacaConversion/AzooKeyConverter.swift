@@ -10,7 +10,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     private let inferenceLimit: Int
     /// 学習しないなら nil。
     private var history: ChoiceHistory?
-    private var userDictionary: UserDictionary?
+    private var userDictionaries: [UserDictionary]
     private var latestReading = ""
     /// 直前の変換結果。学習にはエンジン側の候補がいる。
     private var latest: [(candidate: ConversionCandidate, source: Candidate)] = []
@@ -20,17 +20,17 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     ///   - modelURL: zenz のモデル（gguf）。nil なら辞書だけで変換する。
     ///   - inferenceLimit: 1 回の変換で行う推論の上限。大きいほど正確で遅い。
     ///   - learningDirectoryURL: 学習データの保存先。書き込めるディレクトリを渡す。nil なら学習しない。
-    ///   - userDictionaryURL: ユーザー辞書のファイル。まだなくてもよい。
+    ///   - userDictionaryURLs: ユーザー辞書のファイル。先にあるものを優先する。まだなくてもよい。
     public init?(
         dictionaryURL: URL, modelURL: URL? = nil, inferenceLimit: Int = 10,
-        learningDirectoryURL: URL? = nil, userDictionaryURL: URL? = nil
+        learningDirectoryURL: URL? = nil, userDictionaryURLs: [URL] = []
     ) {
         let louds = dictionaryURL.appending(path: "louds", directoryHint: .isDirectory)
         guard FileManager.default.fileExists(atPath: louds.path) else { return nil }
         self.modelURL = modelURL
         self.inferenceLimit = inferenceLimit
         history = learningDirectoryURL.map(ChoiceHistory.init(directoryURL:))
-        userDictionary = userDictionaryURL.map(UserDictionary.init(fileURL:))
+        userDictionaries = userDictionaryURLs.map(UserDictionary.init(fileURL:))
         converter = KanaKanjiConverter(dictionaryURL: dictionaryURL)
         // 学習しない場合は書き込みが起きないが、API がディレクトリの指定を求める。
         let directory = learningDirectoryURL ?? FileManager.default.temporaryDirectory
@@ -74,7 +74,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             return (candidate, $0)
         }
         // 先頭から、前回選んだ候補、ユーザー辞書の単語、エンジンの順に並べる。
-        for word in (userDictionary?.words(for: reading) ?? []).reversed() {
+        for word in userDictionaries.flatMap({ $0.words(for: reading) }).reversed() {
             moveToFront(word, readingCount: reading.count)
         }
         if let chosen = history?[reading] { moveToFront(chosen, readingCount: reading.count) }
@@ -90,9 +90,13 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     private func importUserDictionaryIfChanged() {
-        guard userDictionary?.reloadIfChanged() == true, let userDictionary else { return }
+        var changed = false
+        for index in userDictionaries.indices where userDictionaries[index].reloadIfChanged() {
+            changed = true
+        }
+        guard changed else { return }
         converter.importDynamicUserDictionary(
-            userDictionary.entries.map {
+            userDictionaries.flatMap(\.entries).map {
                 DicdataElement(
                     word: $0.word,
                     ruby: $0.reading.applyingTransform(.hiraganaToKatakana, reverse: false)
