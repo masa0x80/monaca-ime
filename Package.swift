@@ -19,6 +19,17 @@ let package = Package(
                 .product(name: "KanaKanjiConverterModule", package: "AzooKeyKanaKanjiConverter"),
             ]
         ),
+        // InputMethodKit との接続。IMK のヘッダーには並行性の注釈がないため Swift 5 モードにする。
+        .executableTarget(
+            name: "MonacaIME",
+            dependencies: ["MonacaCore", "MonacaConversion"],
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("InputMethodKit"),
+            ]
+        ),
         .testTarget(name: "MonacaCoreTests", dependencies: ["MonacaCore"]),
         .testTarget(name: "MonacaConversionTests", dependencies: ["MonacaConversion"]),
     ]

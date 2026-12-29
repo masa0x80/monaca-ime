@@ -1,0 +1,4 @@
+CFBundleName = "Monaca";
+CFBundleDisplayName = "Monaca";
+/* 入力メニューとシステム設定に出る名前。キーは Info.plist の入力モード ID。 */
+"io.github.masa0x80.inputmethod.Monaca.Japanese" = "Monaca";

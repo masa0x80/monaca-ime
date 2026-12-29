@@ -1,0 +1,103 @@
+import AppKit
+import MonacaCore
+
+/// 候補ウィンドウ。入力先のフォーカスを奪わない。
+@MainActor
+final class CandidatePanel {
+    static let shared = CandidatePanel()
+
+    private let panel = NSPanel(
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered, defer: true)
+    private let rows = NSStackView()
+
+    private init() {
+        let background = NSVisualEffectView()
+        background.material = .menu
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 8
+        background.layer?.masksToBounds = true
+
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 0
+        rows.edgeInsets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(rows)
+        NSLayoutConstraint.activate([
+            rows.topAnchor.constraint(equalTo: background.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            rows.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+        ])
+
+        panel.contentView = background
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    /// - Parameters:
+    ///   - lineRect: 未確定文字がある行の位置（画面座標）。
+    ///   - level: 入力先のウィンドウより手前になるレベル。
+    func show(_ page: CandidatePage, near lineRect: NSRect, level: NSWindow.Level) {
+        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (row, text) in page.texts.enumerated() {
+            let view = Self.makeRow("\(row + 1)  \(text)", selected: row == page.selectedRow)
+            rows.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -8).isActive = true
+        }
+        if page.pageCount > 1 {
+            let label = NSTextField(labelWithString: "  \(page.pageNumber) / \(page.pageCount)")
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            rows.addArrangedSubview(label)
+        }
+        rows.layoutSubtreeIfNeeded()
+        let size = rows.fittingSize
+        panel.level = level
+        panel.setFrame(
+            NSRect(origin: Self.origin(for: size, near: lineRect), size: size), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+    }
+
+    private static func makeRow(_ text: String, selected: Bool) -> NSView {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 15)
+        label.textColor = selected ? .alternateSelectedControlTextColor : .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSView()
+        row.wantsLayer = true
+        row.layer?.cornerRadius = 4
+        row.layer?.backgroundColor = selected ? NSColor.selectedContentBackgroundColor.cgColor : nil
+        row.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: row.topAnchor, constant: 3),
+            label.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -3),
+            label.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -8),
+            label.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
+        ])
+        return row
+    }
+
+    /// 行のすぐ下。画面に収まらなければ上に出す。
+    private static func origin(for size: NSSize, near lineRect: NSRect) -> NSPoint {
+        let gap: CGFloat = 4
+        var origin = NSPoint(x: lineRect.minX, y: lineRect.minY - gap - size.height)
+        let screen = NSScreen.screens.first { $0.frame.contains(lineRect.origin) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return origin }
+        if origin.y < visible.minY { origin.y = lineRect.maxY + gap }
+        origin.x = max(visible.minX, min(origin.x, visible.maxX - size.width))
+        return origin
+    }
+}
