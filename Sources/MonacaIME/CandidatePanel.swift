@@ -6,6 +6,12 @@ import MonacaCore
 final class CandidatePanel {
     static let shared = CandidatePanel()
 
+    /// 真っ白ではまぶしいので、少し黄みのある白にする。
+    private static let offWhite = NSColor(srgbRed: 0.90, green: 0.88, blue: 0.84, alpha: 1)
+    private static let textColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? offWhite : .labelColor
+    }
+
     private let panel = NSPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: true)
@@ -102,8 +108,7 @@ final class CandidatePanel {
             string: text.string,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 15),
-                .foregroundColor: selected
-                    ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
+                .foregroundColor: selected ? offWhite : textColor,
             ])
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
             styled.addAttributes(attributes, range: range)
