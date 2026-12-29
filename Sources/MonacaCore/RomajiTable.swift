@@ -52,6 +52,13 @@ enum RomajiTable {
         return table
     }()
 
+    /// かなから引く、最も短い綴り。
+    static let standardKeys: [String: String] = entries.reduce(into: [:]) { result, entry in
+        let (keys, kana) = entry
+        if let current = result[kana], (current.count, current) <= (keys.count, keys) { return }
+        result[kana] = keys
+    }
+
     /// 入力途中とみなせる文字列（各キーの真の接頭辞）。
     static let prefixes: Set<String> = Set(
         entries.keys.flatMap { key in (0..<key.count).dropFirst().map { String(key.prefix($0)) } }

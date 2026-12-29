@@ -130,6 +130,18 @@ extension InputKey {
         case (.shift, 123, _), (.control, _, "i"):
             self = .shrink
             return
+        case (.control, _, "j"):
+            self = .convert(.hiragana)
+            return
+        case (.control, _, "k"):
+            self = .convert(.katakana)
+            return
+        case (.control, _, "l"):
+            self = .convert(.fullwidthAlphanumeric)
+            return
+        case (.control, _, ";"):
+            self = .convert(.halfwidth)
+            return
         default: break
         }
         if !event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {

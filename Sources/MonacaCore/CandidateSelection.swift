@@ -3,14 +3,18 @@ struct CandidateSelection {
     static let pageSize = 9
 
     /// 変換対象の読み全体。
+    let source: KanaText
     let reading: String
+    /// 文字種を直接指定した変換か。候補の一覧はない。
+    let isDirect: Bool
     /// 区切り直した範囲（先頭からの文字数）。区切り直していなければ nil。
     let resizedCount: Int?
     let candidates: [ConversionCandidate]
     private(set) var index = 0
 
     /// - Parameter resizedCount: 指定すると、ちょうどその範囲を変換した候補だけを使う。
-    init(reading: String, candidates: [ConversionCandidate], resizedCount: Int? = nil) {
+    init(source: KanaText, candidates: [ConversionCandidate], resizedCount: Int? = nil) {
+        let reading = source.kana
         let accepted = resizedCount.map { $0...$0 } ?? 1...reading.count
         var seen = Set<String>()
         let usable = candidates.filter {
@@ -18,13 +22,24 @@ struct CandidateSelection {
                 && seen.insert($0.text).inserted
         }
         let count = resizedCount ?? reading.count
+        self.source = source
         self.reading = reading
+        isDirect = false
         self.resizedCount = resizedCount
         // 候補がなくても、読みのまま確定できるようにする。
         self.candidates =
             usable.isEmpty
             ? [ConversionCandidate(text: String(reading.prefix(count)), readingCount: count)]
             : usable
+    }
+
+    /// 読みの先頭 count 文字を、指定した文字列に変換した状態にする。
+    init(source: KanaText, directText: String, count: Int) {
+        self.source = source
+        reading = source.kana
+        isDirect = true
+        resizedCount = count
+        candidates = [ConversionCandidate(text: directText, readingCount: count)]
     }
 
     var selected: ConversionCandidate { candidates[index] }
