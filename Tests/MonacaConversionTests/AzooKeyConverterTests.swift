@@ -213,4 +213,37 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
             #expect(try refined(reading, text).clauses.isEmpty, "\(text)")
         }
     }
+
+    @Test func predictsAndLearns() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "monaca-predict-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "dictionary.tsv")
+        let converter = try #require(
+            AzooKeyConverter(
+                dictionaryURL: dictionaryURL, learningDirectoryURL: directory,
+                userDictionaryURLs: [file]))
+        let phrase = Prediction(text: "今日もいい天気", reading: "きょうもいいてんき")
+        #expect(converter.predictions(for: "きょうもいい").contains(phrase))
+        // 打った読みで終わるものは予測ではない。
+        #expect(!converter.predictions(for: "きょうもいいてんき").contains(phrase))
+
+        // 覚えた候補は、短い読みでも先頭に出る。途中までの読みの変換結果には影響しない。
+        #expect(converter.predictions(for: "きょう").first != phrase)
+        let original = converter.candidates(for: "きょうも", leftContext: "").first
+        converter.learn(phrase)
+        #expect(converter.predictions(for: "きょう").first == phrase)
+        #expect(converter.candidates(for: "きょうも", leftContext: "").first == original)
+
+        try Data("もなかあいす\tMonacaアイス\n".utf8).write(to: file)
+        #expect(converter.predictions(for: "もなか").first?.text == "Monacaアイス")
+
+        // 前に選んだ日付は、別の日には誤りになる。
+        converter.learn(Prediction(text: "2026/12/29", reading: "きょうのひづけ"))
+        #expect(!converter.predictions(for: "きょうの").contains { $0.text.contains("2026") })
+
+        converter.resetLearning()
+        #expect(converter.predictions(for: "きょう").first != phrase)
+    }
 }

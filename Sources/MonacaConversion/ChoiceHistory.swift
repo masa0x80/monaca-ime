@@ -23,6 +23,13 @@ struct ChoiceHistory {
 
     subscript(reading: String) -> String? { entries[reading]?.text }
 
+    /// 読みがこの文字列で始まる候補を、最近選んだ順に返す。
+    func entries(withPrefix prefix: String) -> [(reading: String, text: String)] {
+        entries.filter { $0.key.hasPrefix(prefix) && $0.key != prefix }
+            .sorted { $0.value.lastUsed > $1.value.lastUsed }
+            .map { ($0.key, $0.value.text) }
+    }
+
     mutating func record(_ text: String, for reading: String) {
         entries[reading] = Entry(text: text, lastUsed: Date())
         if entries.count > Self.limit {

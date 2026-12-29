@@ -14,6 +14,10 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     private typealias Result = (candidate: ConversionCandidate, source: Candidate)
     /// 最近の変換結果。新しい順に並ぶ。学習にはエンジン側の候補がいる。
     private var recent: [(reading: String, results: [Result])] = []
+    /// 最後に返した予測候補のうち、エンジンが出したもの。
+    private var recentPredictions: [(prediction: Prediction, source: Candidate)] = []
+    /// 予測候補の上限。多すぎると、入力の邪魔になる。
+    private static let predictionLimit = 5
     /// 1 文の中で範囲を移りながら選んだ候補を、まとめて学習できるだけ残す。
     private static let recentLimit = 32
     /// これより短い読みの単語は、言い回しとはみなさない。
@@ -74,6 +78,40 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             if recent.count > Self.recentLimit { recent.removeLast() }
         }
         return results.map(\.candidate)
+    }
+
+    /// 過去に選んだ候補、ユーザー辞書、エンジンの予測の順に並べる。
+    ///
+    /// 打鍵のたびに求めるので、モデルは使わない。使っても候補はほとんど変わらない。
+    public func predictions(for reading: String) -> [Prediction] {
+        var options = options
+        options.requireJapanesePrediction = true
+        recentPredictions = request(reading, leftContext: "", options: options, usesModel: false)
+            .candidates.map {
+                let ruby = $0.data.map(\.ruby).joined()
+                return (
+                    Prediction(
+                        text: $0.text,
+                        reading: ruby.applyingTransform(.hiraganaToKatakana, reverse: true) ?? ruby),
+                    $0
+                )
+            }
+        let chosen = (history?.entries(withPrefix: reading) ?? [])
+            .map { Prediction(text: $0.text, reading: $0.reading) }
+        let registered = userDictionaries.flatMap(\.entries)
+            .map { Prediction(text: $0.word, reading: $0.reading) }
+        // 日付や時刻は、前に選んだときのまま出すと誤りになる。数字を打っていなければ出さない。
+        let allowsDigits = reading.contains(where: \.isNumber)
+        var results: [Prediction] = []
+        for prediction in chosen + registered + recentPredictions.map(\.prediction) {
+            guard results.count < Self.predictionLimit else { break }
+            guard prediction.reading.hasPrefix(reading), prediction.reading != reading,
+                allowsDigits || !prediction.text.contains(where: { $0.isASCII && $0.isNumber }),
+                !results.contains(where: { $0.text == prediction.text })
+            else { continue }
+            results.append(prediction)
+        }
+        return results
     }
 
     private func request(
@@ -280,6 +318,15 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         converter.commitUpdateLearningData()
     }
 
+    public func learn(_ prediction: Prediction) {
+        guard history != nil else { return }
+        history?.record(prediction.text, for: prediction.reading)
+        guard let source = recentPredictions.first(where: { $0.prediction == prediction })?.source
+        else { return }
+        converter.updateLearningData(source)
+        converter.commitUpdateLearningData()
+    }
+
     public func resetLearning() {
         guard history != nil else { return }
         history?.removeAll()
@@ -287,5 +334,6 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         _ = candidates(for: "あ", leftContext: "")
         converter.resetMemory()
         recent = []
+        recentPredictions = []
     }
 }
