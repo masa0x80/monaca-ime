@@ -5,9 +5,14 @@ SWIFT_FLAGS ?=
 AZOOKEY     := .build/checkouts/AzooKeyKanaKanjiConverter
 DICTIONARY  := $(AZOOKEY)/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage
 
+# Zenzai が使う zenz のモデル。リビジョンとハッシュを固定する。
+MODEL       := Models/zenz-v3.2-small-Q5_K_M.gguf
+MODEL_URL   := https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf/resolve/ef3e66e3665fe6a19598e6578e9b88a994b647fd/ggml-model-Q5_K_M.gguf
+MODEL_SHA   := 29c223d4c23327b80fd13ebb5ab2555057a46317997d5da391584ffbef0db673
+
 .PHONY: build test install uninstall clean
 
-build:
+build: $(MODEL)
 	swift build -c release --product MonacaIME $(SWIFT_FLAGS)
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources $(APP)/Contents/Frameworks
@@ -18,6 +23,7 @@ build:
 	cp Resources/MenuIcon.tiff $(APP)/Contents/Resources/
 	cp -R Resources/ja.lproj Resources/en.lproj $(APP)/Contents/Resources/
 	cp -R $(DICTIONARY)/Dictionary $(APP)/Contents/Resources/
+	cp $(MODEL) $(APP)/Contents/Resources/zenz.gguf
 	cp $(AZOOKEY)/LICENSE $(APP)/Contents/Resources/LICENSE-AzooKeyKanaKanjiConverter
 	cp $(DICTIONARY)/LICENSE $(APP)/Contents/Resources/LICENSE-azooKey_dictionary_storage
 	test -d $(APP)/Contents/Resources/Dictionary/louds
@@ -25,7 +31,13 @@ build:
 	codesign --force --sign - $(APP)
 	codesign --verify --strict --deep $(APP)
 
-test:
+$(MODEL):
+	mkdir -p $(@D)
+	curl -fL --retry 3 -o $@.part $(MODEL_URL)
+	echo "$(MODEL_SHA)  $@.part" | shasum -a 256 -c -
+	mv $@.part $@
+
+test: $(MODEL)
 	swift test $(SWIFT_FLAGS)
 
 install: build

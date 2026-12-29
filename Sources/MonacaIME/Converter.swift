@@ -6,10 +6,19 @@ import os
 /// 全入力欄で共有する変換器。IMK はメインスレッドで呼ばれるため、排他制御はしない。
 enum Converter {
     static let shared: any KanaKanjiConverting = {
+        let logger = Logger(
+            subsystem: "io.github.masa0x80.inputmethod.Monaca", category: "conversion")
+        let model = Bundle.main.url(forResource: "zenz", withExtension: "gguf")
+        if model == nil { logger.error("zenz のモデルがないため、辞書だけで変換します") }
         let url = Bundle.main.resourceURL?.appending(path: "Dictionary", directoryHint: .isDirectory)
-        if let url, let converter = AzooKeyConverter(dictionaryURL: url) { return converter }
-        Logger(subsystem: "io.github.masa0x80.inputmethod.Monaca", category: "conversion")
-            .error("辞書がないため、漢字変換は使えません")
+        // 上限 5 は AJIMEE-Bench での実測による。10 にしても正解はほぼ増えず、遅くなる。
+        if let url,
+            let converter = AzooKeyConverter(
+                dictionaryURL: url, modelURL: model, inferenceLimit: 5)
+        {
+            return converter
+        }
+        logger.error("辞書がないため、漢字変換は使えません")
         return NoConverter()
     }()
 }

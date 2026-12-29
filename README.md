@@ -1,6 +1,6 @@
 # monaca-ime
 
-自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) を使う。学習、ユーザー辞書、予測変換はまだない。
+自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と、ニューラルモデル [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)（CC BY-SA 4.0）を使う。学習、ユーザー辞書、予測変換はまだない。
 
 ## 必要なもの
 
@@ -11,7 +11,7 @@
 
 ```sh
 make test       # テスト
-make install    # ビルドして ~/Library/Input Methods に入れる
+make install    # （初回は約 74MB のモデルを取得し）ビルドして ~/Library/Input Methods に入れる
 make uninstall  # 取り除く
 ```
 
@@ -34,6 +34,19 @@ make uninstall  # 取り除く
 読みの一部だけの候補を確定すると、残りを続けて変換する。
 
 `nn` で「ん」になる。「こんな」は `konnna` と打つ。
+
+## 変換精度
+
+AJIMEE-Bench（JWTD_v2/v1、200 問）で、第 1 候補が正解した数。M1、メモリ 8GB での実測。
+
+| 設定 | 正解 | 時間の中央値 | 時間の 95% 点 | 最大メモリ |
+|---|---:|---:|---:|---:|
+| 辞書だけ | 75 | 10ms | 40ms | 71MB |
+| zenz-v3.2-xsmall、推論上限 10 | 118 | 44ms | 199ms | 153MB |
+| **zenz-v3.2-small、推論上限 5（採用）** | 140 | 61ms | 259ms | 214MB |
+| zenz-v3.2-small、推論上限 10 | 141 | 60ms | 280ms | 215MB |
+
+zenz には、カーソルの直前の文字（同じ行の最大 40 文字）も渡す。処理はすべて端末内で行う。
 
 ## 構成
 

@@ -5,8 +5,10 @@ import Testing
 @testable import MonacaConversion
 
 /// SwiftPM が取得した辞書をそのまま使う。
-private let dictionaryURL = URL(filePath: #filePath)
+private let repositoryURL = URL(filePath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+private let dictionaryURL =
+    repositoryURL
     .appending(
         path: ".build/checkouts/AzooKeyKanaKanjiConverter/Sources/"
             + "KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/Dictionary")
@@ -31,4 +33,17 @@ func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
 
 @Test func missingDictionaryFails() {
     #expect(AzooKeyConverter(dictionaryURL: URL(filePath: "/nonexistent")) == nil)
+}
+
+/// 辞書だけでは 1 位にならない文。モデルは `make test` が用意する。
+/// 複数のモデルを同時に読み込むと失敗するため、順に実行する。
+@Test(.serialized, arguments: [
+    ("きょうはいいてんきです", "今日はいい天気です"),
+    ("かんじへんかんをためす", "漢字変換を試す"),
+])
+func zenzRanksExpectedCandidateFirst(reading: String, expected: String) throws {
+    let model = repositoryURL.appending(path: "Models/zenz-v3.2-small-Q5_K_M.gguf")
+    let converter = try #require(
+        AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5))
+    #expect(converter.candidates(for: reading, leftContext: "").first?.text == expected)
 }
