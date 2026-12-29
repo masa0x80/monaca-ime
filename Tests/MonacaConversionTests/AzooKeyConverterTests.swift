@@ -93,4 +93,30 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         #expect(converter.candidates(for: reading, leftContext: "").first == original)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
+
+    @Test(arguments: [nil, modelURL])
+    func usesUserDictionary(model: URL?) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "monaca-userdict-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "dictionary.tsv")
+        let converter = try #require(
+            AzooKeyConverter(
+                dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5,
+                learningDirectoryURL: directory, userDictionaryURL: file))
+        func texts(_ reading: String) -> [String] {
+            converter.candidates(for: reading, leftContext: "").map(\.text)
+        }
+        #expect(!texts("もなか").contains("Monaca"))
+        // 変換器を作ったあとに書いても使われる。
+        try Data("もなか\tMonaca\nもなか\tモナカ号\n".utf8).write(to: file)
+        #expect(texts("もなか").prefix(2) == ["Monaca", "モナカ号"])
+        #expect(texts("もなかをつかう").prefix(3).contains("Monacaを使う"))
+        // 前回選んだ候補は、ユーザー辞書より優先される。
+        converter.learn(
+            try #require(
+                converter.candidates(for: "もなか", leftContext: "").first { $0.text == "最中" }))
+        #expect(texts("もなか").prefix(2) == ["最中", "Monaca"])
+    }
 }

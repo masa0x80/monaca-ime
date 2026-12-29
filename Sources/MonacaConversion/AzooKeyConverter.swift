@@ -10,6 +10,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     private let inferenceLimit: Int
     /// 学習しないなら nil。
     private var history: ChoiceHistory?
+    private var userDictionary: UserDictionary?
     private var latestReading = ""
     /// 直前の変換結果。学習にはエンジン側の候補がいる。
     private var latest: [(candidate: ConversionCandidate, source: Candidate)] = []
@@ -19,15 +20,17 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     ///   - modelURL: zenz のモデル（gguf）。nil なら辞書だけで変換する。
     ///   - inferenceLimit: 1 回の変換で行う推論の上限。大きいほど正確で遅い。
     ///   - learningDirectoryURL: 学習データの保存先。書き込めるディレクトリを渡す。nil なら学習しない。
+    ///   - userDictionaryURL: ユーザー辞書のファイル。まだなくてもよい。
     public init?(
         dictionaryURL: URL, modelURL: URL? = nil, inferenceLimit: Int = 10,
-        learningDirectoryURL: URL? = nil
+        learningDirectoryURL: URL? = nil, userDictionaryURL: URL? = nil
     ) {
         let louds = dictionaryURL.appending(path: "louds", directoryHint: .isDirectory)
         guard FileManager.default.fileExists(atPath: louds.path) else { return nil }
         self.modelURL = modelURL
         self.inferenceLimit = inferenceLimit
         history = learningDirectoryURL.map(ChoiceHistory.init(directoryURL:))
+        userDictionary = userDictionaryURL.map(UserDictionary.init(fileURL:))
         converter = KanaKanjiConverter(dictionaryURL: dictionaryURL)
         // 学習しない場合は書き込みが起きないが、API がディレクトリの指定を求める。
         let directory = learningDirectoryURL ?? FileManager.default.temporaryDirectory
@@ -46,6 +49,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     public func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
+        importUserDictionaryIfChanged()
         var composing = ComposingText()
         composing.insertAtCursorPosition(reading, inputStyle: .direct)
         var options = options
@@ -69,15 +73,32 @@ public final class AzooKeyConverter: KanaKanjiConverting {
                 firstClauseCount: Self.firstClauseCount(of: $0))
             return (candidate, $0)
         }
-        // 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
-        if let chosen = history?[reading],
-            let index = latest.firstIndex(where: {
-                $0.candidate.text == chosen && $0.candidate.readingCount == reading.count
-            })
-        {
-            latest.insert(latest.remove(at: index), at: 0)
+        // 先頭から、前回選んだ候補、ユーザー辞書の単語、エンジンの順に並べる。
+        for word in (userDictionary?.words(for: reading) ?? []).reversed() {
+            moveToFront(word, readingCount: reading.count)
         }
+        if let chosen = history?[reading] { moveToFront(chosen, readingCount: reading.count) }
         return latest.map(\.candidate)
+    }
+
+    /// 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
+    private func moveToFront(_ text: String, readingCount: Int) {
+        let index = latest.firstIndex {
+            $0.candidate.text == text && $0.candidate.readingCount == readingCount
+        }
+        if let index { latest.insert(latest.remove(at: index), at: 0) }
+    }
+
+    private func importUserDictionaryIfChanged() {
+        guard userDictionary?.reloadIfChanged() == true, let userDictionary else { return }
+        converter.importDynamicUserDictionary(
+            userDictionary.entries.map {
+                DicdataElement(
+                    word: $0.word,
+                    ruby: $0.reading.applyingTransform(.hiraganaToKatakana, reverse: false)
+                        ?? $0.reading,
+                    cid: CIDData.固有名詞.cid, mid: MIDData.一般.mid, value: -5)
+            })
     }
 
     /// 最初の文節の読みの長さ。文節の境目がなければ、最初の単語の長さ。
