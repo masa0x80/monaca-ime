@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @objc(MonacaInputController)
 final class MonacaInputController: IMKInputController {
     private static let noReplacement = NSRange(location: NSNotFound, length: 0)
-    /// 打鍵がこの秒数だけ途切れたら、ライブ変換と予測をする。それぞれ 40〜60ms、約 20ms かかり、その間は次のキーを待たせる。
+    /// 打鍵がこの秒数だけ途切れたら、ライブ変換と予測をする。それぞれ 40〜70ms（打ち間違いを直すときはさらに長い）、約 20ms かかり、その間は次のキーを待たせる。
     private static let typingPauseDelay = 0.05
     private var session = InputSession(converter: Converter.shared)
 
@@ -21,6 +21,7 @@ final class MonacaInputController: IMKInputController {
         if event.keyCode == 102 || event.keyCode == 104 { return true }
         cancelPendingUpdate()
         session.usesPrediction = Settings.isPredictionEnabled
+        session.correctsTypos = Settings.isTypoCorrectionEnabled
         let wasComposing = session.isComposing
         let response = session.handle(InputKey(event)) { Self.leftContext(in: client) }
         if let text = response.commit {
@@ -84,6 +85,10 @@ final class MonacaInputController: IMKInputController {
         for (title, action, isOn) in [
             ("ライブ変換", #selector(toggleLiveConversion(_:)), Settings.isLiveConversionEnabled),
             ("予測変換", #selector(togglePrediction(_:)), Settings.isPredictionEnabled),
+            (
+                "打ち間違いの訂正", #selector(toggleTypoCorrection(_:)),
+                Settings.isTypoCorrectionEnabled
+            ),
         ] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
@@ -109,6 +114,10 @@ final class MonacaInputController: IMKInputController {
 
     @objc private func togglePrediction(_ sender: Any?) {
         Settings.isPredictionEnabled.toggle()
+    }
+
+    @objc private func toggleTypoCorrection(_ sender: Any?) {
+        Settings.isTypoCorrectionEnabled.toggle()
     }
 
     @objc private func openUserDictionary(_ sender: Any?) {

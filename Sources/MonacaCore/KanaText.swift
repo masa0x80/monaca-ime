@@ -11,6 +11,22 @@ struct KanaText: Equatable, Sendable {
     var keys: String { units.map(\.keys).joined() }
     var isEmpty: Bool { units.isEmpty }
 
+    /// ひとまとまりの打鍵が始まる、keys での位置。
+    var unitPositions: [Int] {
+        var position = 0
+        return units.map { unit in
+            defer { position += unit.keys.count }
+            return position
+        }
+    }
+
+    /// かなにならずに残ったローマ字の、keys での位置。
+    var leftoverPositions: [Int] {
+        zip(units, unitPositions).compactMap { unit, position in
+            unit.kana.first.map { ("a"..."z").contains($0) } == true ? position : nil
+        }
+    }
+
     mutating func append(_ kana: String, keys: String) {
         units.append(Unit(kana: kana, keys: keys))
     }

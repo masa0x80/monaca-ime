@@ -6,8 +6,8 @@ struct LiveConversion {
     /// 読みの先頭 readingCount 文字を変換した結果。短い順に並ぶ。
     /// 打った文字を消したときに、変換し直さずに前の表示へ戻せるよう、途中の結果も残す。
     private var results: [(readingCount: Int, text: String)] = []
-    /// 読みに戻す操作をしたあとは、確定するか取り消すまで変換しない。
-    private var isSuspended = false
+    /// 読みに戻す操作をしたあとは、確定するか取り消すまで変換も訂正もしない。
+    private(set) var isSuspended = false
 
     var isShown: Bool { !results.isEmpty }
 

@@ -142,6 +142,24 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         return (composing, converter.requestCandidates(composing, options: options).mainResults)
     }
 
+    /// 辞書だけで解析したときの評価値。
+    public func plausibility(of reading: String) -> Double? {
+        var options = options
+        options.learningType = .nothing
+        options.N_best = 1
+        let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+        // 読みをそのまま仮名にしただけの候補は、どの読みにも高い評価値で付くので除く。
+        return request(reading, leftContext: "", options: options, usesModel: false).candidates.lazy
+            .filter {
+                $0.rubyCount == reading.count
+                    && ($0.data.count > 1
+                        || ![reading, katakana].contains(
+                            $0.text.applyingTransform(.fullwidthToHalfwidth, reverse: true)
+                                ?? $0.text))
+            }
+            .map { Double($0.value) }.max()
+    }
+
     /// 学習した内容を使わずに、読み全体を変換した候補。
     ///
     /// 学習すると、エンジンは文節をまたいで 1 語として覚えるため、単語や文節の切れ目がなくなる。

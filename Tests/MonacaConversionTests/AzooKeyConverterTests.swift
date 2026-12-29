@@ -78,6 +78,26 @@ func keepsWordsBeforeCurrentDate(reading: String, word: String) throws {
     #expect(texts.dropFirst(3).first?.contains(where: \.isNumber) == true)
 }
 
+@Test(arguments: [
+    ("kyoumoiitneki", "きょうもいいてんき"),
+    ("arigatuogozaimasita", "ありがとうございました"),
+    // 正しい文は変えない。
+    ("asitanokaigihajuujikaradesu", "あしたのかいぎはじゅうじからです"),
+    ("oufukunokippuwokatta", "おうふくのきっぷをかった"),
+])
+func correctsTypos(input: String, expected: String) throws {
+    let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
+    var session = InputSession(converter: converter)
+    for character in input {
+        _ = session.handle(.character(character))
+        session.updateLiveConversion(leftContext: "")
+    }
+    _ = session.handle(.space)
+    // 候補から読みに戻すと、直した読みがわかる。
+    _ = session.handle(.escape)
+    #expect(session.markedText == expected)
+}
+
 @Test func missingDictionaryFails() {
     #expect(AzooKeyConverter(dictionaryURL: URL(filePath: "/nonexistent")) == nil)
 }

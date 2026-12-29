@@ -21,6 +21,8 @@ public struct RomajiComposer: Equatable, Sendable {
 
     /// カーソルより前の、かなになった部分。
     var kana: String { String(text.kana.prefix(cursor)) }
+    /// カーソルより前の、かなになった部分を打鍵とともに取り出したもの。
+    var source: KanaText { text.split(at: cursor).head }
     public var isEmpty: Bool { text.isEmpty && pending.isEmpty }
     public var displayText: String { textBeforeCursor + textAfterCursor }
     var textAfterCursor: String { String(text.kana.dropFirst(cursor)) }

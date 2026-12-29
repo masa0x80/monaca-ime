@@ -61,10 +61,13 @@ public struct InputSession {
     private var composer = RomajiComposer()
     private var selection: CandidateSelection?
     private var live = LiveConversion()
+    private var corrector = TypoCorrector()
     private var predictions = PredictionList()
     private var after: [Segment] = []
     /// 入力中に予測候補を出すか。
     public var usesPrediction = true
+    /// 打ち間違いを直して変換するか。
+    public var correctsTypos = true
 
     public init(converter: any KanaKanjiConverting) {
         self.converter = converter
@@ -144,10 +147,17 @@ public struct InputSession {
     /// 変換には時間がかかるため、handle(_:leftContext:) では行わず、打鍵の合間に呼んでもらう。
     public mutating func updateLiveConversion(leftContext: String) {
         guard needsLiveConversion else { return }
-        let reading = composer.kana
+        let reading = correctingTypos(in: composer.source).kana
         let candidate = converter.candidates(for: reading, leftContext: leftContext + before.text)
             .first { $0.readingCount == reading.count && !$0.text.isEmpty }
-        live.record(candidate?.text ?? reading, readingCount: reading.count)
+        live.record(candidate?.text ?? reading, readingCount: composer.kana.count)
+    }
+
+    /// 打ち間違いを直した読み。打ったままの読みは composer に残るので、Esc で戻せる。
+    private mutating func correctingTypos(in source: KanaText) -> KanaText {
+        // 読みに戻したあとは、打ったとおりに変換したいとみなす。
+        guard correctsTypos, !live.isSuspended else { return source }
+        return corrector.correct(source) { [converter] in converter.plausibility(of: $0) } ?? source
     }
 
     /// - Parameter leftContext: 未確定文字の直前にある文字列。変換するときだけ呼ばれる。
@@ -173,7 +183,8 @@ public struct InputSession {
                 // 消して空にした範囲には変換するものがないので、隣に移る。
                 moveSegment(by: after.isEmpty ? -1 : 1, leftContext: leftContext)
             } else {
-                startSelection(source: composer.flushed, leftContext: leftContext)
+                startSelection(
+                    source: correctingTypos(in: composer.flushed), leftContext: leftContext)
             }
         case .convert(let form):
             let source = composer.flushed
@@ -319,6 +330,7 @@ public struct InputSession {
         composer = RomajiComposer()
         selection = nil
         live = LiveConversion()
+        corrector = TypoCorrector()
         predictions = PredictionList()
         after = []
     }

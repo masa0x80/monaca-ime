@@ -42,6 +42,10 @@ public protocol KanaKanjiConverting {
     ) -> ConversionCandidate
     /// 読みの末尾にある単語の文字数。
     func lastWordCount(of reading: String) -> Int
+    /// 読みが日本語としてどれくらい自然か。大きいほど自然で、わからなければ nil。
+    ///
+    /// 1 文字違いの読みを比べるために、続けて何度も呼ぶ。
+    func plausibility(of reading: String) -> Double?
     /// 確定した候補を覚える。最近の candidates(for:leftContext:) が返した候補だけが対象。
     /// - Parameter reading: 候補が変換した部分の読み。
     func learn(_ candidate: ConversionCandidate, for reading: String)
@@ -61,6 +65,7 @@ extension KanaKanjiConverting {
     public func lastWordCount(of reading: String) -> Int { reading.count }
     public func learn(_ candidate: ConversionCandidate, for reading: String) {}
     public func predictions(for reading: String) -> [Prediction] { [] }
+    public func plausibility(of reading: String) -> Double? { nil }
     public func learn(_ prediction: Prediction) {}
     public func resetLearning() {}
 }
