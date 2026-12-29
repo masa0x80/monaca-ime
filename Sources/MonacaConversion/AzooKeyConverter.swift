@@ -11,7 +11,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     /// 学習しないなら nil。
     private var history: ChoiceHistory?
     private var userDictionaries: [UserDictionary]
-    private typealias Result = (candidate: ConversionCandidate, source: Candidate)
+    private typealias Result = (candidate: ConversionCandidate, source: Candidate?)
     /// 最近の変換結果。新しい順に並ぶ。学習にはエンジン側の候補がいる。
     private var recent: [(reading: String, results: [Result])] = []
     /// 最後に返した予測候補のうち、エンジンが出したもの。
@@ -73,6 +73,12 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         if let chosen = history?[reading] {
             Self.moveToFront(chosen, readingCount: reading.count, in: &results)
         }
+        // 「日付」という言葉そのものも使うので、上の候補は譲る。エンジンの候補ではないため、学習されない。
+        let dates = CurrentDate.texts(for: reading, at: Date())
+        results.insert(
+            contentsOf: dates.map {
+                (ConversionCandidate(text: $0, readingCount: reading.count), nil)
+            }, at: min(CurrentDate.precedingCount(for: reading), results.count))
         if history != nil {
             recent.insert((reading, results), at: 0)
             if recent.count > Self.recentLimit { recent.removeLast() }

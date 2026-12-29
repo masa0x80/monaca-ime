@@ -59,6 +59,25 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
     #expect(try clauses("がっこう", "学校").isEmpty)
 }
 
+@Test(arguments: [("ひづけ", "日付", 9), ("じかん", "時間", 8)])
+func offersCurrentDateAfterWord(reading: String, word: String, count: Int) throws {
+    let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
+    let candidates = converter.candidates(for: reading, leftContext: "")
+    #expect(candidates.first?.text == word)
+    let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+    #expect(candidates.dropFirst().prefix(count).contains { $0.text.hasPrefix("\(year)/") })
+    #expect(candidates.dropFirst().prefix(count).allSatisfy { $0.readingCount == reading.count })
+}
+
+@Test(arguments: [("きょう", "今日"), ("あした", "明日"), ("いま", "今")])
+func keepsWordsBeforeCurrentDate(reading: String, word: String) throws {
+    let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
+    let texts = converter.candidates(for: reading, leftContext: "").map(\.text)
+    #expect(texts.prefix(3).contains(word))
+    #expect(texts.prefix(3).allSatisfy { !$0.contains(where: \.isNumber) })
+    #expect(texts.dropFirst(3).first?.contains(where: \.isNumber) == true)
+}
+
 @Test func missingDictionaryFails() {
     #expect(AzooKeyConverter(dictionaryURL: URL(filePath: "/nonexistent")) == nil)
 }
