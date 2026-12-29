@@ -1,6 +1,6 @@
 # monaca-ime
 
-自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と、ニューラルモデル [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)（CC BY-SA 4.0）を使う。学習、ユーザー辞書、予測変換はまだない。
+自分用の macOS 向け日本語 IME。かな漢字変換には [AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) と、ニューラルモデル [zenz-v3.2-small](https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf)（CC BY-SA 4.0）を使う。ユーザー辞書と予測変換はまだない。
 
 ## 必要なもの
 
@@ -34,6 +34,13 @@ make uninstall  # 取り除く
 読みの一部だけの候補を確定すると、残りを続けて変換する。
 
 `nn` で「ん」になる。「こんな」は `konnna` と打つ。
+
+## 学習
+
+変換して確定した候補を覚え、次から上に出やすくする。Enter でかなのまま確定した文字は覚えない。
+
+データは `~/Library/Application Support/Monaca/Learning` に、暗号化せずに保存する。外部には送らない。
+消すときは、入力メニューの「学習をリセット…」を選ぶ。`make uninstall` では消えない。
 
 ## 変換精度
 

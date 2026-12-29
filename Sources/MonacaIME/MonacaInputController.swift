@@ -39,6 +39,29 @@ final class MonacaInputController: IMKInputController {
         super.deactivateServer(sender)
     }
 
+    /// 入力メニューに出す項目。
+    override func menu() -> NSMenu! {
+        let menu = NSMenu()
+        let item = NSMenuItem(
+            title: "学習をリセット…", action: #selector(resetLearning(_:)), keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func resetLearning(_ sender: Any?) {
+        MainActor.assumeIsolated {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "学習した内容をすべて消しますか？"
+            alert.informativeText = "これまでに選んだ候補の記録が消えます。元には戻せません。"
+            alert.addButton(withTitle: "キャンセル")
+            alert.addButton(withTitle: "消す").hasDestructiveAction = true
+            NSApplication.shared.activate()
+            if alert.runModal() == .alertSecondButtonReturn { Converter.shared.resetLearning() }
+        }
+    }
+
     /// 未確定文字の直前にある、同じ行の文字列。読み取れないアプリでは空。
     private static func leftContext(in client: IMKTextInput) -> String {
         let marked = client.markedRange()
