@@ -23,13 +23,26 @@ func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
     // 1 位かどうかはエンジンの精度の問題なので、上位に出ることだけを確かめる。
     let top = converter.candidates(for: reading, leftContext: "").prefix(3)
-    #expect(top.contains(ConversionCandidate(text: expected, readingCount: reading.count)))
+    #expect(top.contains { $0.text == expected && $0.readingCount == reading.count })
 }
 
 @Test func offersPartialCandidates() throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
     let candidates = converter.candidates(for: "きょうはいいてんきです", leftContext: "")
     #expect(candidates.contains { $0.text == "今日" && $0.readingCount == 3 })
+}
+
+@Test(arguments: [
+    ("わたしはがくせいです", "私は学生です", 4),
+    // 文節の境目がないときは、最初の単語。
+    ("とうきょうとにすんでいます", "東京都に住んでいます", 6),
+    ("がっこう", "学校", 4),
+])
+func reportsFirstClause(reading: String, text: String, expected: Int) throws {
+    let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
+    let candidate = try #require(
+        converter.candidates(for: reading, leftContext: "").first { $0.text == text })
+    #expect(candidate.firstClauseCount == expected)
 }
 
 @Test func missingDictionaryFails() {

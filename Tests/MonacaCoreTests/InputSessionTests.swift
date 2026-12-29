@@ -23,7 +23,7 @@ private func session(typing input: String) -> InputSession {
 }
 
 @Test(arguments: [
-    InputKey.space, .enter, .backspace, .escape, .shortcut, .other, .character("1"), .character("A"),
+    InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
@@ -57,7 +57,7 @@ func passesKeysThroughWhenIdle(key: InputKey) {
     #expect(!session.isComposing)
 }
 
-@Test(arguments: [InputKey.up, .down, .other])
+@Test(arguments: [InputKey.up, .down, .expand, .shrink, .other])
 func otherKeysKeepComposition(key: InputKey) {
     var session = session(typing: "kana")
     #expect(session.handle(key) == InputResponse(consumed: true))
@@ -183,4 +183,66 @@ func learnsOnlyWhenCandidateIsChosen(key: InputKey, expected: [String]) {
     _ = session.handle(.space)
     #expect(session.commit() == "蚊")
     #expect(converter.learned.isEmpty)
+}
+
+/// 読みを「」で囲んだ全体の候補と、先頭 1 文字だけの候補を返す。最初の文節は 3 文字。
+private final class BracketConverter: KanaKanjiConverting {
+    var learned: [ConversionCandidate] = []
+
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
+        [
+            ConversionCandidate(
+                text: "「\(reading)」", readingCount: reading.count,
+                firstClauseCount: min(3, reading.count)),
+            ConversionCandidate(text: String(reading.prefix(1)), readingCount: 1),
+        ]
+    }
+
+    func learn(_ candidate: ConversionCandidate) { learned.append(candidate) }
+}
+
+@Test func resizesConversionRange() {
+    let converter = BracketConverter()
+    var session = InputSession(converter: converter)
+    for character in "aiueo" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    #expect(session.markedText == "「あいうえお」")
+    // 全体を変換しているので、これ以上は伸びない。
+    #expect(session.handle(.expand) == InputResponse(consumed: true))
+    #expect(session.markedText == "「あいうえお」")
+    // 最初は先頭の文節まで、次からは 1 文字ずつ。
+    _ = session.handle(.shrink)
+    #expect(session.markedText == "「あいう」えお")
+    #expect(session.selectedText == "「あいう」")
+    #expect(session.candidatePage?.texts == ["「あいう」"])
+    _ = session.handle(.shrink)
+    #expect(session.markedText == "「あい」うえお")
+    _ = session.handle(.expand)
+    _ = session.handle(.expand)
+    #expect(session.markedText == "「あいうえ」お")
+    // 確定すると、残りを続けて変換する。
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "「あいうえ」"))
+    #expect(converter.learned.map(\.readingCount) == [4])
+    #expect(session.markedText == "「お」")
+}
+
+@Test func resizeStopsAtOneCharacterAndEscapeRestoresReading() {
+    var session = InputSession(converter: BracketConverter())
+    for character in "aiu" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    for _ in 0..<5 { _ = session.handle(.shrink) }
+    #expect(session.markedText == "「あ」いう")
+    _ = session.handle(.escape)
+    #expect(session.markedText == "あいう")
+}
+
+@Test func expandsFromPartialCandidate() {
+    var session = InputSession(converter: BracketConverter())
+    for character in "aiu" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    _ = session.handle(.down)
+    #expect(session.markedText == "あいう")
+    #expect(session.selectedText == "あ")
+    _ = session.handle(.expand)
+    #expect(session.markedText == "「あい」う")
 }

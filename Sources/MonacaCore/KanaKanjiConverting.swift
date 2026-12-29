@@ -2,10 +2,14 @@ public struct ConversionCandidate: Equatable, Sendable {
     public var text: String
     /// この候補が読みの先頭から何文字分を変換したものか。
     public var readingCount: Int
+    /// そのうち、最初の文節にあたる文字数。
+    public var firstClauseCount: Int
 
-    public init(text: String, readingCount: Int) {
+    /// - Parameter firstClauseCount: 省略すると、全体を 1 つの文節とみなす。
+    public init(text: String, readingCount: Int, firstClauseCount: Int? = nil) {
         self.text = text
         self.readingCount = readingCount
+        self.firstClauseCount = firstClauseCount ?? readingCount
     }
 }
 

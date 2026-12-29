@@ -122,6 +122,16 @@ final class MonacaInputController: IMKInputController {
 
 extension InputKey {
     init(_ event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        switch (modifiers, event.keyCode, event.charactersIgnoringModifiers?.lowercased()) {
+        case (.shift, 124, _), (.control, _, "o"):
+            self = .expand
+            return
+        case (.shift, 123, _), (.control, _, "i"):
+            self = .shrink
+            return
+        default: break
+        }
         if !event.modifierFlags.isDisjoint(with: [.command, .control, .option]) {
             self = .shortcut
             return

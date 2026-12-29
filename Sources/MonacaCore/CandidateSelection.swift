@@ -2,21 +2,29 @@
 struct CandidateSelection {
     static let pageSize = 9
 
+    /// 変換対象の読み全体。
     let reading: String
+    /// 区切り直した範囲（先頭からの文字数）。区切り直していなければ nil。
+    let resizedCount: Int?
     let candidates: [ConversionCandidate]
     private(set) var index = 0
 
-    init(reading: String, candidates: [ConversionCandidate]) {
+    /// - Parameter resizedCount: 指定すると、ちょうどその範囲を変換した候補だけを使う。
+    init(reading: String, candidates: [ConversionCandidate], resizedCount: Int? = nil) {
+        let accepted = resizedCount.map { $0...$0 } ?? 1...reading.count
         var seen = Set<String>()
         let usable = candidates.filter {
-            !$0.text.isEmpty && (1...reading.count).contains($0.readingCount)
+            !$0.text.isEmpty && accepted.contains($0.readingCount)
                 && seen.insert($0.text).inserted
         }
+        let count = resizedCount ?? reading.count
         self.reading = reading
+        self.resizedCount = resizedCount
         // 候補がなくても、読みのまま確定できるようにする。
         self.candidates =
             usable.isEmpty
-            ? [ConversionCandidate(text: reading, readingCount: reading.count)] : usable
+            ? [ConversionCandidate(text: String(reading.prefix(count)), readingCount: count)]
+            : usable
     }
 
     var selected: ConversionCandidate { candidates[index] }
@@ -30,6 +38,18 @@ struct CandidateSelection {
             pageNumber: index / Self.pageSize + 1,
             pageCount: (candidates.count + Self.pageSize - 1) / Self.pageSize
         )
+    }
+
+    /// 変換範囲を 1 文字伸ばした長さ。これ以上伸ばせなければ nil。
+    var expandedCount: Int? {
+        selected.readingCount < reading.count ? selected.readingCount + 1 : nil
+    }
+    /// 変換範囲を縮めた長さ。最初は先頭の文節まで、そのあとは 1 文字ずつ縮める。
+    var shrunkCount: Int? {
+        if resizedCount == nil, (1..<selected.readingCount).contains(selected.firstClauseCount) {
+            return selected.firstClauseCount
+        }
+        return selected.readingCount > 1 ? selected.readingCount - 1 : nil
     }
 
     mutating func move(by offset: Int) {

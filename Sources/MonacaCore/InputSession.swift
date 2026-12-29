@@ -7,6 +7,9 @@ public enum InputKey: Equatable, Sendable {
     case escape
     case up
     case down
+    /// 変換範囲を伸ばす、縮める。
+    case expand
+    case shrink
     /// Command、Control、Option を伴うキー。
     case shortcut
     /// 左右の矢印や Tab など、そのほかのキー。
@@ -68,7 +71,7 @@ public struct InputSession {
         case .shortcut:
             // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
             return InputResponse(consumed: false, commit: commit())
-        case .up, .down, .other, .character:
+        case .up, .down, .expand, .shrink, .other, .character:
             // 未確定文字を壊さないよう受け止める。
             break
         }
@@ -83,6 +86,10 @@ public struct InputSession {
             selection?.move(by: 1)
         case .up:
             selection?.move(by: -1)
+        case .expand:
+            resize(to: selection?.expandedCount, leftContext: leftContext)
+        case .shrink:
+            resize(to: selection?.shrunkCount, leftContext: leftContext)
         case .enter:
             return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
         case .backspace, .escape:
@@ -129,6 +136,16 @@ public struct InputSession {
                 reading: current.rest, leftContext: leftContext() + current.selected.text)
         }
         return current.selected.text
+    }
+
+    /// 読みの先頭 count 文字だけを変換し直す。nil なら何もしない。
+    private mutating func resize(to count: Int?, leftContext: () -> String) {
+        guard let count, let reading = selection?.reading else { return }
+        selection = CandidateSelection(
+            reading: reading,
+            candidates: converter.candidates(
+                for: String(reading.prefix(count)), leftContext: leftContext()),
+            resizedCount: count)
     }
 
     private func learnSelected() {

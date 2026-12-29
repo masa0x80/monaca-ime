@@ -65,18 +65,28 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             var rest = composing
             rest.prefixComplete(composingCount: $0.composingCount)
             let candidate = ConversionCandidate(
-                text: $0.text, readingCount: reading.count - rest.convertTarget.count)
+                text: $0.text, readingCount: reading.count - rest.convertTarget.count,
+                firstClauseCount: Self.firstClauseCount(of: $0))
             return (candidate, $0)
         }
         // 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
         if let chosen = history?[reading],
             let index = latest.firstIndex(where: {
-                $0.candidate == ConversionCandidate(text: chosen, readingCount: reading.count)
+                $0.candidate.text == chosen && $0.candidate.readingCount == reading.count
             })
         {
             latest.insert(latest.remove(at: index), at: 0)
         }
         return latest.map(\.candidate)
+    }
+
+    /// 最初の文節の読みの長さ。文節の境目がなければ、最初の単語の長さ。
+    private static func firstClauseCount(of candidate: Candidate) -> Int? {
+        let clause = Candidate.makePrefixClauseCandidate(data: candidate.data)
+        let count =
+            clause.data.count < candidate.data.count
+            ? clause.rubyCount : candidate.data.first?.ruby.count
+        return count.flatMap { $0 > 0 ? $0 : nil }
     }
 
     public func learn(_ candidate: ConversionCandidate) {
