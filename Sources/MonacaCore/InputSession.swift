@@ -44,8 +44,11 @@ public struct InputSession {
     public var selectedText: String? { selection?.selected.text }
     public var candidatePage: CandidatePage? { selection?.page }
 
-    public mutating func handle(_ key: InputKey) -> InputResponse {
-        if selection != nil { return handleWhileSelecting(key) }
+    /// - Parameter leftContext: 未確定文字の直前にある文字列。変換するときだけ呼ばれる。
+    public mutating func handle(
+        _ key: InputKey, leftContext: () -> String = { "" }
+    ) -> InputResponse {
+        if selection != nil { return handleWhileSelecting(key, leftContext: leftContext) }
 
         if case .character(let character) = key, isComposing || Self.startsComposition(character) {
             composer.append(character)
@@ -55,7 +58,7 @@ public struct InputSession {
 
         switch key {
         case .space:
-            startSelection(reading: composer.committedText)
+            startSelection(reading: composer.committedText, leftContext: leftContext())
         case .enter:
             return InputResponse(consumed: true, commit: commit())
         case .backspace:
@@ -72,14 +75,16 @@ public struct InputSession {
         return InputResponse(consumed: true)
     }
 
-    private mutating func handleWhileSelecting(_ key: InputKey) -> InputResponse {
+    private mutating func handleWhileSelecting(
+        _ key: InputKey, leftContext: () -> String
+    ) -> InputResponse {
         switch key {
         case .space, .down:
             selection?.move(by: 1)
         case .up:
             selection?.move(by: -1)
         case .enter:
-            return InputResponse(consumed: true, commit: commitSelected())
+            return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
         case .backspace, .escape:
             // 読みに戻す。
             composer = RomajiComposer(kana: selection?.reading ?? "")
@@ -89,7 +94,7 @@ public struct InputSession {
         case .character(let character):
             if let number = character.wholeNumberValue {
                 guard selection?.select(number: number) == true else { break }
-                return InputResponse(consumed: true, commit: commitSelected())
+                return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
             }
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
             let text = commit()
@@ -110,17 +115,22 @@ public struct InputSession {
     }
 
     /// 選択中の候補だけを確定し、残りの読みがあれば続けて変換する。
-    private mutating func commitSelected() -> String? {
+    private mutating func commitSelected(leftContext: () -> String) -> String? {
         guard let current = selection else { return nil }
         composer = RomajiComposer()
         selection = nil
-        if !current.rest.isEmpty { startSelection(reading: current.rest) }
+        if !current.rest.isEmpty {
+            // 今から確定する文字は、まだアプリ側の文字列に入っていない。
+            startSelection(
+                reading: current.rest, leftContext: leftContext() + current.selected.text)
+        }
         return current.selected.text
     }
 
-    private mutating func startSelection(reading: String) {
+    private mutating func startSelection(reading: String, leftContext: String) {
         selection = CandidateSelection(
-            reading: reading, candidates: converter.candidates(for: reading))
+            reading: reading,
+            candidates: converter.candidates(for: reading, leftContext: leftContext))
     }
 
     private static func startsComposition(_ character: Character) -> Bool {

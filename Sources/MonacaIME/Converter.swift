@@ -16,5 +16,5 @@ enum Converter {
 
 /// 辞書を読めないときの代わり。かな入力だけは続けられる。
 private struct NoConverter: KanaKanjiConverting {
-    func candidates(for reading: String) -> [ConversionCandidate] { [] }
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] { [] }
 }

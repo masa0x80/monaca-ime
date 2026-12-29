@@ -13,7 +13,7 @@ final class MonacaInputController: IMKInputController {
             return false
         }
         let wasComposing = session.isComposing
-        let response = session.handle(InputKey(event))
+        let response = session.handle(InputKey(event)) { Self.leftContext(in: client) }
         if let text = response.commit {
             client.insertText(text, replacementRange: Self.noReplacement)
         }
@@ -37,6 +37,18 @@ final class MonacaInputController: IMKInputController {
         commitComposition(sender)
         MainActor.assumeIsolated { CandidatePanel.shared.hide() }
         super.deactivateServer(sender)
+    }
+
+    /// 未確定文字の直前にある、同じ行の文字列。読み取れないアプリでは空。
+    private static func leftContext(in client: IMKTextInput) -> String {
+        let marked = client.markedRange()
+        let end = marked.location != NSNotFound ? marked.location : client.selectedRange().location
+        guard end != NSNotFound, end > 0 else { return "" }
+        let length = min(end, 40)
+        let range = NSRange(location: end - length, length: length)
+        let text = client.attributedSubstring(from: range)?.string ?? ""
+        return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last
+            .map(String.init) ?? ""
     }
 
     private func updateMarkedText(in client: IMKTextInput) {

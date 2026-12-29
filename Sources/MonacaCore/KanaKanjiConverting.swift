@@ -11,5 +11,6 @@ public struct ConversionCandidate: Equatable, Sendable {
 
 public protocol KanaKanjiConverting {
     /// 読みに対する候補を、よい順に返す。
-    func candidates(for reading: String) -> [ConversionCandidate]
+    /// - Parameter leftContext: 読みの直前にある文字列。わからなければ空。
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate]
 }

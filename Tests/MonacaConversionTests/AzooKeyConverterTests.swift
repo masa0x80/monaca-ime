@@ -19,13 +19,13 @@ private let dictionaryURL = URL(filePath: #filePath)
 func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
     // 1 位かどうかはエンジンの精度の問題なので、上位に出ることだけを確かめる。
-    let top = converter.candidates(for: reading).prefix(3)
+    let top = converter.candidates(for: reading, leftContext: "").prefix(3)
     #expect(top.contains(ConversionCandidate(text: expected, readingCount: reading.count)))
 }
 
 @Test func offersPartialCandidates() throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
-    let candidates = converter.candidates(for: "きょうはいいてんきです")
+    let candidates = converter.candidates(for: "きょうはいいてんきです", leftContext: "")
     #expect(candidates.contains { $0.text == "今日" && $0.readingCount == 3 })
 }
 

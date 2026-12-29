@@ -10,8 +10,10 @@ DICTIONARY  := $(AZOOKEY)/Sources/KanaKanjiConverterModuleWithDefaultDictionary/
 build:
 	swift build -c release --product MonacaIME $(SWIFT_FLAGS)
 	rm -rf $(APP)
-	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp "$$(swift build -c release --show-bin-path $(SWIFT_FLAGS))/MonacaIME" $(APP)/Contents/MacOS/
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources $(APP)/Contents/Frameworks
+	bin="$$(swift build -c release --show-bin-path $(SWIFT_FLAGS))" && \
+		cp "$$bin/MonacaIME" $(APP)/Contents/MacOS/ && \
+		cp -R "$$bin/llama.framework" $(APP)/Contents/Frameworks/
 	cp Resources/Info.plist $(APP)/Contents/
 	cp Resources/MenuIcon.tiff $(APP)/Contents/Resources/
 	cp -R Resources/ja.lproj Resources/en.lproj $(APP)/Contents/Resources/
@@ -19,8 +21,9 @@ build:
 	cp $(AZOOKEY)/LICENSE $(APP)/Contents/Resources/LICENSE-AzooKeyKanaKanjiConverter
 	cp $(DICTIONARY)/LICENSE $(APP)/Contents/Resources/LICENSE-azooKey_dictionary_storage
 	test -d $(APP)/Contents/Resources/Dictionary/louds
+	codesign --force --sign - $(APP)/Contents/Frameworks/llama.framework
 	codesign --force --sign - $(APP)
-	codesign --verify --strict $(APP)
+	codesign --verify --strict --deep $(APP)
 
 test:
 	swift test $(SWIFT_FLAGS)

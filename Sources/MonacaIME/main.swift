@@ -12,5 +12,5 @@ let application = NSApplication.shared
 TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
 let server = IMKServer(name: connectionName, bundleIdentifier: bundleIdentifier)
 // 最初の変換が遅くならないよう、辞書を先に読んでおく。
-_ = Converter.shared.candidates(for: "もなか")
+_ = Converter.shared.candidates(for: "もなか", leftContext: "")
 application.run()

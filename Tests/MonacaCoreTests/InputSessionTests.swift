@@ -4,7 +4,7 @@ import Testing
 
 /// 「かな」は全体と先頭 1 文字の候補、「な」は 11 件の候補を返す。
 private struct StubConverter: KanaKanjiConverting {
-    func candidates(for reading: String) -> [ConversionCandidate] {
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
         switch reading {
         case "かな":
             [("仮名", 2), ("カナ", 2), ("蚊", 1), ("仮名", 2)].map {
@@ -138,4 +138,22 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
     var session = session(typing: "hon")
     _ = session.handle(.space)
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "ほん"))
+}
+
+private final class RecordingConverter: KanaKanjiConverting {
+    var contexts: [String] = []
+
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
+        contexts.append(leftContext)
+        return [ConversionCandidate(text: "蚊", readingCount: 1)]
+    }
+}
+
+@Test func passesLeftContextIncludingPartialCommit() {
+    let converter = RecordingConverter()
+    var session = InputSession(converter: converter)
+    for character in "kana" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space) { "夏の" }
+    _ = session.handle(.enter) { "夏の" }
+    #expect(converter.contexts == ["夏の", "夏の蚊"])
 }
