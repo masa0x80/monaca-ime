@@ -79,7 +79,7 @@ func choosesPrediction(key: InputKey) {
     #expect(session.markedText == "今日もいい天気")
     _ = session.handle(.space)
     #expect(session.markedText == "今日も")
-    _ = session.handle(.up)
+    _ = session.handle(.shiftSpace)
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "今日もいい天気"))
     #expect(converter.learned == [PredictingConverter.all[1]])
     #expect(!session.isComposing && session.candidatePage == nil)

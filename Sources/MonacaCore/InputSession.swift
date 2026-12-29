@@ -2,6 +2,8 @@
 public enum InputKey: Equatable, Sendable {
     case character(Character)
     case space
+    /// 候補の選択中は up、そのほかでは space と同じ。
+    case shiftSpace
     case enter
     case backspace
     /// カーソルの直後の 1 文字を消す。
@@ -152,6 +154,9 @@ public struct InputSession {
     public mutating func handle(
         _ key: InputKey, leftContext: () -> String = { "" }
     ) -> InputResponse {
+        if key == .shiftSpace {
+            return handle(selectedText == nil ? .space : .up, leftContext: leftContext)
+        }
         defer { discardStalePredictions() }
         if selection != nil { return handleWhileSelecting(key, leftContext: leftContext) }
         if predictions.isSelecting { return handleWhilePredicting(key, leftContext: leftContext) }
@@ -205,7 +210,8 @@ public struct InputSession {
             // 打ってすぐに押しても、今の読みに合う候補から選べるようにする。
             updatePredictions()
             predictions.move(by: 1)
-        case .up, .expand, .shrink, .forward, .backward, .moveToStart, .other, .character:
+        case .shiftSpace, .up, .expand, .shrink, .forward, .backward, .moveToStart, .other,
+            .character:
             // 未確定文字を壊さないよう受け止める。
             break
         }
@@ -235,7 +241,8 @@ public struct InputSession {
             let text = commitChosen()
             return InputResponse(
                 consumed: handle(key, leftContext: leftContext).consumed, commit: text)
-        case .deleteForward, .deleteWord, .expand, .shrink, .forward, .backward, .convert, .other:
+        case .deleteForward, .deleteWord, .expand, .shrink, .forward, .backward, .convert,
+            .shiftSpace, .other:
             // 補った部分には打鍵がないので、範囲や文字種は変えられない。
             break
         }
@@ -288,7 +295,7 @@ public struct InputSession {
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
             let text = commitChosen()
             return InputResponse(consumed: handle(key).consumed, commit: text)
-        case .tab, .deleteForward, .deleteWord, .other:
+        case .shiftSpace, .tab, .deleteForward, .deleteWord, .other:
             // 確定してからアプリに渡すと、確定したばかりの文字が消えてしまうことがある。
             break
         }

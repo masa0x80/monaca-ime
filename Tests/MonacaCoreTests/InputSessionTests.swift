@@ -23,13 +23,25 @@ private func session(typing input: String) -> InputSession {
 }
 
 @Test(arguments: [
-    InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
+    InputKey.space, .shiftSpace, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
     .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
     #expect(session.handle(key) == InputResponse(consumed: false))
     #expect(!session.isComposing)
+}
+
+@Test func shiftSpaceMovesBackOnlyWhileSelecting() {
+    var session = session(typing: "na")
+    #expect(session.handle(.shiftSpace) == InputResponse(consumed: true))
+    #expect(session.selectedText == "名1")
+    _ = session.handle(.space)
+    #expect(session.selectedText == "名2")
+    _ = session.handle(.shiftSpace)
+    #expect(session.selectedText == "名1")
+    _ = session.handle(.shiftSpace)
+    #expect(session.selectedText == "名12")
 }
 
 @Test func enterCommits() {
