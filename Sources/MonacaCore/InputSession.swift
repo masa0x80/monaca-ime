@@ -1,0 +1,130 @@
+/// IME が受け取るキー。
+public enum InputKey: Equatable, Sendable {
+    case character(Character)
+    case space
+    case enter
+    case backspace
+    case escape
+    case up
+    case down
+    /// Command、Control、Option を伴うキー。
+    case shortcut
+    /// 左右の矢印や Tab など、そのほかのキー。
+    case other
+}
+
+public struct InputResponse: Equatable, Sendable {
+    /// true ならアプリにはキーを渡さない。
+    public var consumed: Bool
+    /// アプリに挿入する文字列。未確定文字の表示を更新する前に挿入する。
+    public var commit: String?
+
+    public init(consumed: Bool, commit: String? = nil) {
+        self.consumed = consumed
+        self.commit = commit
+    }
+}
+
+/// 1 つの入力欄に対する状態遷移。
+public struct InputSession {
+    private let converter: any KanaKanjiConverting
+    private var composer = RomajiComposer()
+    /// nil なら入力中、値があれば候補選択中。
+    private var selection: CandidateSelection?
+
+    public init(converter: any KanaKanjiConverting) {
+        self.converter = converter
+    }
+
+    public var isComposing: Bool { selection != nil || !composer.isEmpty }
+    public var markedText: String {
+        selection.map { $0.selected.text + $0.rest } ?? composer.displayText
+    }
+    /// markedText のうち、選択中の候補が占める先頭部分。
+    public var selectedText: String? { selection?.selected.text }
+    public var candidatePage: CandidatePage? { selection?.page }
+
+    public mutating func handle(_ key: InputKey) -> InputResponse {
+        if selection != nil { return handleWhileSelecting(key) }
+
+        if case .character(let character) = key, isComposing || Self.startsComposition(character) {
+            composer.append(character)
+            return InputResponse(consumed: true)
+        }
+        guard isComposing else { return InputResponse(consumed: false) }
+
+        switch key {
+        case .space:
+            startSelection(reading: composer.committedText)
+        case .enter:
+            return InputResponse(consumed: true, commit: commit())
+        case .backspace:
+            composer.deleteBackward()
+        case .escape:
+            composer = RomajiComposer()
+        case .shortcut:
+            // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
+            return InputResponse(consumed: false, commit: commit())
+        case .up, .down, .other, .character:
+            // 未確定文字を壊さないよう受け止める。
+            break
+        }
+        return InputResponse(consumed: true)
+    }
+
+    private mutating func handleWhileSelecting(_ key: InputKey) -> InputResponse {
+        switch key {
+        case .space, .down:
+            selection?.move(by: 1)
+        case .up:
+            selection?.move(by: -1)
+        case .enter:
+            return InputResponse(consumed: true, commit: commitSelected())
+        case .backspace, .escape:
+            // 読みに戻す。
+            composer = RomajiComposer(kana: selection?.reading ?? "")
+            selection = nil
+        case .shortcut:
+            return InputResponse(consumed: false, commit: commit())
+        case .character(let character):
+            if let number = character.wholeNumberValue {
+                guard selection?.select(number: number) == true else { break }
+                return InputResponse(consumed: true, commit: commitSelected())
+            }
+            // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
+            let text = commit()
+            return InputResponse(consumed: handle(key).consumed, commit: text)
+        case .other:
+            break
+        }
+        return InputResponse(consumed: true)
+    }
+
+    /// 表示中の未確定文字をすべて取り出して空にする。未確定文字がなければ nil。
+    public mutating func commit() -> String? {
+        guard isComposing else { return nil }
+        let text = selection == nil ? composer.committedText : markedText
+        composer = RomajiComposer()
+        selection = nil
+        return text
+    }
+
+    /// 選択中の候補だけを確定し、残りの読みがあれば続けて変換する。
+    private mutating func commitSelected() -> String? {
+        guard let current = selection else { return nil }
+        composer = RomajiComposer()
+        selection = nil
+        if !current.rest.isEmpty { startSelection(reading: current.rest) }
+        return current.selected.text
+    }
+
+    private mutating func startSelection(reading: String) {
+        selection = CandidateSelection(
+            reading: reading, candidates: converter.candidates(for: reading))
+    }
+
+    private static func startsComposition(_ character: Character) -> Bool {
+        let key = String(character)
+        return RomajiTable.entries[key] != nil || RomajiTable.prefixes.contains(key)
+    }
+}

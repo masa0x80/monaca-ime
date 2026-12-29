@@ -1,0 +1,141 @@
+import Testing
+
+@testable import MonacaCore
+
+/// 「かな」は全体と先頭 1 文字の候補、「な」は 11 件の候補を返す。
+private struct StubConverter: KanaKanjiConverting {
+    func candidates(for reading: String) -> [ConversionCandidate] {
+        switch reading {
+        case "かな":
+            [("仮名", 2), ("カナ", 2), ("蚊", 1), ("仮名", 2)].map {
+                ConversionCandidate(text: $0.0, readingCount: $0.1)
+            }
+        case "な": (1...11).map { ConversionCandidate(text: "名\($0)", readingCount: 1) }
+        default: []
+        }
+    }
+}
+
+private func session(typing input: String) -> InputSession {
+    var session = InputSession(converter: StubConverter())
+    for character in input { _ = session.handle(.character(character)) }
+    return session
+}
+
+@Test(arguments: [
+    InputKey.space, .enter, .backspace, .escape, .shortcut, .other, .character("1"), .character("A"),
+])
+func passesKeysThroughWhenIdle(key: InputKey) {
+    var session = InputSession(converter: StubConverter())
+    #expect(session.handle(key) == InputResponse(consumed: false))
+    #expect(!session.isComposing)
+}
+
+@Test func enterCommits() {
+    var session = session(typing: "nihon")
+    #expect(session.markedText == "にほn")
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "にほん"))
+    #expect(!session.isComposing)
+}
+
+@Test func escapeCancels() {
+    var session = session(typing: "kana")
+    #expect(session.handle(.escape) == InputResponse(consumed: true))
+    #expect(!session.isComposing)
+}
+
+@Test func backspaceIsConsumedUntilEmpty() {
+    var session = session(typing: "a")
+    #expect(session.handle(.backspace) == InputResponse(consumed: true))
+    #expect(!session.isComposing)
+    #expect(session.handle(.backspace) == InputResponse(consumed: false))
+}
+
+@Test func shortcutCommitsAndReachesApp() {
+    var session = session(typing: "kana")
+    #expect(session.handle(.shortcut) == InputResponse(consumed: false, commit: "かな"))
+    #expect(!session.isComposing)
+}
+
+@Test(arguments: [InputKey.up, .down, .other])
+func otherKeysKeepComposition(key: InputKey) {
+    var session = session(typing: "kana")
+    #expect(session.handle(key) == InputResponse(consumed: true))
+    #expect(session.markedText == "かな")
+}
+
+@Test func commitWithoutCompositionReturnsNil() {
+    var session = InputSession(converter: StubConverter())
+    #expect(session.commit() == nil)
+}
+
+@Test func spaceConvertsAndMovesThroughCandidates() {
+    var session = session(typing: "kana")
+    #expect(session.handle(.space) == InputResponse(consumed: true))
+    #expect(session.markedText == "仮名")
+    #expect(session.candidatePage?.texts == ["仮名", "カナ", "蚊"])
+    _ = session.handle(.space)
+    #expect(session.markedText == "カナ")
+    _ = session.handle(.up)
+    _ = session.handle(.up)
+    #expect(session.markedText == "蚊な")
+    #expect(session.selectedText == "蚊")
+    _ = session.handle(.down)
+    #expect(session.markedText == "仮名")
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "仮名"))
+    #expect(!session.isComposing)
+}
+
+@Test func partialCommitConvertsRest() {
+    var session = session(typing: "kana")
+    _ = session.handle(.space)
+    #expect(session.handle(.character("3")) == InputResponse(consumed: true, commit: "蚊"))
+    #expect(session.markedText == "名1")
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "名1"))
+    #expect(!session.isComposing)
+}
+
+@Test func numberSelectsWithinPage() {
+    var session = session(typing: "na")
+    _ = session.handle(.space)
+    _ = session.handle(.up)
+    #expect(
+        session.candidatePage
+            == CandidatePage(texts: ["名10", "名11"], selectedRow: 1, pageNumber: 2, pageCount: 2))
+    #expect(session.handle(.character("3")) == InputResponse(consumed: true))
+    #expect(session.handle(.character("0")) == InputResponse(consumed: true))
+    #expect(session.handle(.character("1")) == InputResponse(consumed: true, commit: "名10"))
+}
+
+@Test(arguments: [InputKey.escape, .backspace])
+func cancellingSelectionReturnsToReading(key: InputKey) {
+    var session = session(typing: "kana")
+    _ = session.handle(.space)
+    #expect(session.handle(key) == InputResponse(consumed: true))
+    #expect(session.candidatePage == nil)
+    #expect(session.markedText == "かな")
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "か")
+}
+
+@Test func typingCommitsSelectionAndStartsNext() {
+    var session = session(typing: "kana")
+    _ = session.handle(.space)
+    #expect(session.handle(.character("k")) == InputResponse(consumed: true, commit: "仮名"))
+    #expect(session.markedText == "k")
+    #expect(session.candidatePage == nil)
+}
+
+@Test func commitDuringSelectionKeepsRest() {
+    var session = session(typing: "kana")
+    _ = session.handle(.space)
+    _ = session.handle(.up)
+    #expect(session.commit() == "蚊な")
+    #expect(!session.isComposing)
+}
+
+@Test func missingCandidatesFallBackToReading() {
+    var session = session(typing: "hon")
+    _ = session.handle(.space)
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "ほん"))
+}
