@@ -90,6 +90,7 @@ public struct InputSession {
             composer = RomajiComposer(kana: selection?.reading ?? "")
             selection = nil
         case .shortcut:
+            learnSelected()
             return InputResponse(consumed: false, commit: commit())
         case .character(let character):
             if let number = character.wholeNumberValue {
@@ -97,6 +98,7 @@ public struct InputSession {
                 return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
             }
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
+            learnSelected()
             let text = commit()
             return InputResponse(consumed: handle(key).consumed, commit: text)
         case .other:
@@ -106,6 +108,7 @@ public struct InputSession {
     }
 
     /// 表示中の未確定文字をすべて取り出して空にする。未確定文字がなければ nil。
+    /// キー操作で選んだとは限らないため、学習はしない。
     public mutating func commit() -> String? {
         guard isComposing else { return nil }
         let text = selection == nil ? composer.committedText : markedText
@@ -117,6 +120,7 @@ public struct InputSession {
     /// 選択中の候補だけを確定し、残りの読みがあれば続けて変換する。
     private mutating func commitSelected(leftContext: () -> String) -> String? {
         guard let current = selection else { return nil }
+        learnSelected()
         composer = RomajiComposer()
         selection = nil
         if !current.rest.isEmpty {
@@ -125,6 +129,10 @@ public struct InputSession {
                 reading: current.rest, leftContext: leftContext() + current.selected.text)
         }
         return current.selected.text
+    }
+
+    private func learnSelected() {
+        if let selection { converter.learn(selection.selected) }
     }
 
     private mutating func startSelection(reading: String, leftContext: String) {

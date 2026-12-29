@@ -142,11 +142,14 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
 
 private final class RecordingConverter: KanaKanjiConverting {
     var contexts: [String] = []
+    var learned: [String] = []
 
     func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
         contexts.append(leftContext)
         return [ConversionCandidate(text: "蚊", readingCount: 1)]
     }
+
+    func learn(_ candidate: ConversionCandidate) { learned.append(candidate.text) }
 }
 
 @Test func passesLeftContextIncludingPartialCommit() {
@@ -156,4 +159,28 @@ private final class RecordingConverter: KanaKanjiConverting {
     _ = session.handle(.space) { "夏の" }
     _ = session.handle(.enter) { "夏の" }
     #expect(converter.contexts == ["夏の", "夏の蚊"])
+}
+
+@Test(arguments: [
+    (InputKey.enter, ["蚊"]), (.character("1"), ["蚊"]), (.character("k"), ["蚊"]),
+    (.shortcut, ["蚊"]), (.escape, []), (.down, []),
+])
+func learnsOnlyWhenCandidateIsChosen(key: InputKey, expected: [String]) {
+    let converter = RecordingConverter()
+    var session = InputSession(converter: converter)
+    _ = session.handle(.character("a"))
+    _ = session.handle(.space)
+    _ = session.handle(key)
+    #expect(converter.learned == expected)
+}
+
+@Test func doesNotLearnKanaOrForcedCommit() {
+    let converter = RecordingConverter()
+    var session = InputSession(converter: converter)
+    _ = session.handle(.character("a"))
+    _ = session.handle(.enter)
+    _ = session.handle(.character("a"))
+    _ = session.handle(.space)
+    #expect(session.commit() == "蚊")
+    #expect(converter.learned.isEmpty)
 }

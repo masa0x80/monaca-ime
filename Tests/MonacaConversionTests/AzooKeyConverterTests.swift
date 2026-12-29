@@ -7,6 +7,7 @@ import Testing
 /// SwiftPM が取得した辞書をそのまま使う。
 private let repositoryURL = URL(filePath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+private let modelURL = repositoryURL.appending(path: "Models/zenz-v3.2-small-Q5_K_M.gguf")
 private let dictionaryURL =
     repositoryURL
     .appending(
@@ -35,15 +36,48 @@ func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
     #expect(AzooKeyConverter(dictionaryURL: URL(filePath: "/nonexistent")) == nil)
 }
 
-/// 辞書だけでは 1 位にならない文。モデルは `make test` が用意する。
 /// 複数のモデルを同時に読み込むと失敗するため、順に実行する。
-@Test(.serialized, arguments: [
-    ("きょうはいいてんきです", "今日はいい天気です"),
-    ("かんじへんかんをためす", "漢字変換を試す"),
-])
-func zenzRanksExpectedCandidateFirst(reading: String, expected: String) throws {
-    let model = repositoryURL.appending(path: "Models/zenz-v3.2-small-Q5_K_M.gguf")
-    let converter = try #require(
-        AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5))
-    #expect(converter.candidates(for: reading, leftContext: "").first?.text == expected)
+@Suite(.serialized) struct ModelTests {
+    /// 辞書だけでは 1 位にならない文。モデルは `make test` が用意する。
+    @Test(arguments: [
+        ("きょうはいいてんきです", "今日はいい天気です"),
+        ("かんじへんかんをためす", "漢字変換を試す"),
+    ])
+    func zenzRanksExpectedCandidateFirst(reading: String, expected: String) throws {
+        let converter = try #require(
+            AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
+        #expect(converter.candidates(for: reading, leftContext: "").first?.text == expected)
+    }
+
+    @Test(arguments: [nil, modelURL])
+    func learnsPersistsAndResets(model: URL?) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "monaca-learning-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func makeConverter() throws -> AzooKeyConverter {
+            try #require(
+                AzooKeyConverter(
+                    dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5,
+                    learningDirectoryURL: directory))
+        }
+        let reading = "きしゃ"
+        let chosen = ConversionCandidate(text: "汽車", readingCount: 3)
+
+        var converter = try makeConverter()
+        let original = try #require(converter.candidates(for: reading, leftContext: "").first)
+        #expect(original != chosen)
+        converter.learn(chosen)
+        #expect(converter.candidates(for: reading, leftContext: "").first == chosen)
+
+        // IME を起動し直しても残る。
+        converter = try makeConverter()
+        #expect(converter.candidates(for: reading, leftContext: "").first == chosen)
+
+        // 起動直後でも消せる。
+        converter = try makeConverter()
+        converter.resetLearning()
+        #expect(converter.candidates(for: reading, leftContext: "").first == original)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
 }
