@@ -40,11 +40,13 @@ $(MODEL):
 test: $(MODEL)
 	swift test $(SWIFT_FLAGS)
 
+# アプリが一瞬でも消えると入力メニューから外れることがあるため、削除せずに中身を差し替える。
 install: build
-	mkdir -p "$(INSTALL_DIR)"
+	mkdir -p "$(INSTALLED)"
+	/usr/bin/rsync -a --delete $(APP)/ "$(INSTALLED)/"
+	codesign --verify --strict --deep "$(INSTALLED)"
 	-pkill -x MonacaIME
-	rm -rf "$(INSTALLED)"
-	cp -R $(APP) "$(INSTALLED)"
+	"$(INSTALLED)/Contents/MacOS/MonacaIME" --enable-input-source
 	open "$(INSTALLED)"
 
 uninstall:

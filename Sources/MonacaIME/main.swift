@@ -8,6 +8,11 @@ else {
     fatalError("MonacaIME.app として起動してください")
 }
 
+// インストール時に使う。登録と有効化だけをして終了する。
+if CommandLine.arguments.contains("--enable-input-source") {
+    exit(InputSource.registerAndEnable(bundleIdentifier: bundleIdentifier) ? 0 : 1)
+}
+
 let application = NSApplication.shared
 TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
 let server = IMKServer(name: connectionName, bundleIdentifier: bundleIdentifier)
