@@ -12,6 +12,9 @@ final class CandidatePanel {
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? offWhite : .labelColor
     }
 
+    private let keyColor = NSColor.secondaryLabelColor
+    private let selectedKeyColor = offWhite.withAlphaComponent(0.65)
+
     private let panel = NSPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: true)
@@ -53,8 +56,16 @@ final class CandidatePanel {
     func show(_ page: CandidatePage, near lineRect: NSRect, level: NSWindow.Level) {
         rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (row, text) in page.texts.enumerated() {
-            let view = Self.makeRow(
-                NSAttributedString(string: "\(row + 1)  \(text)"), selected: row == page.selectedRow)
+            let selected = row == page.selectedRow
+            // 候補より目立たないよう、一段暗くする。幅を揃えるため等幅にする。
+            let content = NSMutableAttributedString(
+                string: String(CandidatePage.selectionKeys[row]),
+                attributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 15, weight: .regular),
+                    .foregroundColor: selected ? selectedKeyColor : keyColor,
+                ])
+            content.append(NSAttributedString(string: "  \(text)"))
+            let view = Self.makeRow(content, selected: selected)
             rows.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -8).isActive = true
         }

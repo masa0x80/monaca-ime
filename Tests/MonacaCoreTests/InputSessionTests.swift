@@ -2,7 +2,7 @@ import Testing
 
 @testable import MonacaCore
 
-/// 「かな」は全体と先頭 1 文字の候補、「な」は 11 件の候補を返す。
+/// 「かな」は全体と先頭 1 文字の候補、「な」は 12 件の候補を返す。
 private struct StubConverter: KanaKanjiConverting {
     func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
         switch reading {
@@ -10,7 +10,7 @@ private struct StubConverter: KanaKanjiConverting {
             [("仮名", 2), ("カナ", 2), ("蚊", 1), ("仮名", 2)].map {
                 ConversionCandidate(text: $0.0, readingCount: $0.1)
             }
-        case "な": (1...11).map { ConversionCandidate(text: "名\($0)", readingCount: 1) }
+        case "な": (1...12).map { ConversionCandidate(text: "名\($0)", readingCount: 1) }
         default: []
         }
     }
@@ -91,22 +91,34 @@ func otherKeysKeepComposition(key: InputKey) {
 @Test func partialCommitConvertsRest() {
     var session = session(typing: "kana")
     _ = session.handle(.space)
-    #expect(session.handle(.character("3")) == InputResponse(consumed: true, commit: "蚊"))
+    #expect(session.handle(.character("d")) == InputResponse(consumed: true, commit: "蚊"))
     #expect(session.markedText == "名1")
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "名1"))
     #expect(!session.isComposing)
 }
 
-@Test func numberSelectsWithinPage() {
+@Test func selectionKeyChoosesWithinPage() {
     var session = session(typing: "na")
     _ = session.handle(.space)
     _ = session.handle(.up)
     #expect(
         session.candidatePage
-            == CandidatePage(texts: ["名10", "名11"], selectedRow: 1, pageNumber: 2, pageCount: 2))
-    #expect(session.handle(.character("3")) == InputResponse(consumed: true))
-    #expect(session.handle(.character("0")) == InputResponse(consumed: true))
-    #expect(session.handle(.character("1")) == InputResponse(consumed: true, commit: "名10"))
+            == CandidatePage(texts: ["名11", "名12"], selectedRow: 1, pageNumber: 2, pageCount: 2))
+    // 対応する候補がないキーでは、選択を続ける。
+    #expect(session.handle(.character("d")) == InputResponse(consumed: true))
+    #expect(session.handle(.character("f")) == InputResponse(consumed: true, commit: "名11"))
+}
+
+@Test func lastSelectionKeyChoosesTenthCandidate() {
+    var session = session(typing: "na")
+    _ = session.handle(.space)
+    #expect(session.handle(.character("h")) == InputResponse(consumed: true, commit: "名10"))
+}
+
+@Test func digitCommitsSelectionAndReachesApp() {
+    var session = session(typing: "kana")
+    _ = session.handle(.space)
+    #expect(session.handle(.character("2")) == InputResponse(consumed: false, commit: "仮名"))
 }
 
 @Test(arguments: [InputKey.escape, .backspace])
@@ -123,8 +135,8 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
 @Test func typingCommitsSelectionAndStartsNext() {
     var session = session(typing: "kana")
     _ = session.handle(.space)
-    #expect(session.handle(.character("k")) == InputResponse(consumed: true, commit: "仮名"))
-    #expect(session.markedText == "k")
+    #expect(session.handle(.character("n")) == InputResponse(consumed: true, commit: "仮名"))
+    #expect(session.markedText == "n")
     #expect(session.candidatePage == nil)
 }
 
@@ -164,7 +176,7 @@ private final class RecordingConverter: KanaKanjiConverting {
 }
 
 @Test(arguments: [
-    (InputKey.enter, ["蚊"]), (.character("1"), ["蚊"]), (.character("k"), ["蚊"]),
+    (InputKey.enter, ["蚊"]), (.character("f"), ["蚊"]), (.character("n"), ["蚊"]),
     (.shortcut, ["蚊"]), (.escape, []), (.down, []),
 ])
 func learnsOnlyWhenCandidateIsChosen(key: InputKey, expected: [String]) {

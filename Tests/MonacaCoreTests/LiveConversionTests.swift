@@ -115,7 +115,7 @@ func returningFromSelectionShowsReading(key: InputKey) {
     var session = InputSession(converter: converter)
     type("kana", into: &session)
     _ = session.handle(.space)
-    #expect(session.handle(.character("s")).commit == "部分な")
+    #expect(session.handle(.character("t")).commit == "部分な")
     type("ora", into: &session)
-    #expect(session.markedText == "【そら】")
+    #expect(session.markedText == "【とら】")
 }

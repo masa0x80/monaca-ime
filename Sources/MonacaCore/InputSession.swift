@@ -207,8 +207,10 @@ public struct InputSession {
         case .shortcut, .moveToStart, .moveToEnd:
             return InputResponse(consumed: false, commit: commitChosen())
         case .character(let character):
-            if let number = character.wholeNumberValue, selection?.isDirect == false {
-                guard selection?.select(number: number) == true else { break }
+            if let row = CandidatePage.selectionKeys.firstIndex(of: character),
+                selection?.isDirect == false
+            {
+                guard selection?.select(row: row) == true else { break }
                 return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
             }
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。

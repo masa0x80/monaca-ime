@@ -1,6 +1,6 @@
 /// 候補選択中の状態。
 struct CandidateSelection {
-    static let pageSize = 9
+    static let pageSize = CandidatePage.selectionKeys.count
 
     /// 変換対象の読み全体。
     let source: KanaText
@@ -113,10 +113,10 @@ struct CandidateSelection {
         index = (index + offset + candidates.count) % candidates.count
     }
 
-    /// 表示中のページから番号（1 始まり）で選ぶ。その番号がなければ false。
-    mutating func select(number: Int) -> Bool {
-        let target = index / Self.pageSize * Self.pageSize + number - 1
-        guard (1...Self.pageSize).contains(number), target < candidates.count else { return false }
+    /// 表示中のページから、上から row 番目（0 始まり）を選ぶ。候補がなければ false。
+    mutating func select(row: Int) -> Bool {
+        let target = index / Self.pageSize * Self.pageSize + row
+        guard target < candidates.count else { return false }
         index = target
         return true
     }
@@ -124,6 +124,9 @@ struct CandidateSelection {
 
 /// 候補ウィンドウに表示する 1 ページ分。
 public struct CandidatePage: Equatable, Sendable {
+    /// 候補を選ぶキー。上から順に対応する。
+    public static let selectionKeys = Array("fjdksla;gh")
+
     public var texts: [String]
     public var selectedRow: Int
     public var pageNumber: Int

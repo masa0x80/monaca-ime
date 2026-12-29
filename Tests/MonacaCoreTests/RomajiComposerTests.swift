@@ -11,7 +11,7 @@ private func compose(_ input: String) -> RomajiComposer {
 @Test(arguments: [
     ("aiueo", "あいうえお"),
     ("monaka", "もなか"),
-    ("kyouhaiitenkidesu.", "きょうはいいてんきです。"),
+    ("kyoumoiitenki.", "きょうもいいてんき。"),
     ("gakkou", "がっこう"),
     ("matcha", "まっちゃ"),
     ("shinbun", "しんぶん"),
