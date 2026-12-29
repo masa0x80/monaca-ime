@@ -45,6 +45,20 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
     #expect(candidate.firstClauseCount == expected)
 }
 
+@Test func reportsClauses() throws {
+    let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
+    func clauses(_ reading: String, _ text: String) throws -> [ConversionCandidate.Clause] {
+        try #require(
+            converter.candidates(for: reading, leftContext: "").first { $0.text == text }
+        ).clauses
+    }
+    #expect(
+        try clauses("わたしはがくせいです", "私は学生です") == [
+            .init(text: "私は", readingCount: 4), .init(text: "学生です", readingCount: 6),
+        ])
+    #expect(try clauses("がっこう", "学校").isEmpty)
+}
+
 @Test func missingDictionaryFails() {
     #expect(AzooKeyConverter(dictionaryURL: URL(filePath: "/nonexistent")) == nil)
 }
@@ -80,12 +94,20 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         var converter = try makeConverter()
         let original = try #require(converter.candidates(for: reading, leftContext: "").first)
         #expect(original != chosen)
-        converter.learn(chosen)
+        converter.learn(chosen, for: reading)
         #expect(converter.candidates(for: reading, leftContext: "").first == chosen)
 
         // IME を起動し直しても残る。
         converter = try makeConverter()
         #expect(converter.candidates(for: reading, leftContext: "").first == chosen)
+
+        // ほかの範囲を変換したあとでも、前に選んだ候補を覚えられる。
+        let second = try #require(
+            converter.candidates(for: "こうえん", leftContext: "").dropFirst()
+                .first { $0.readingCount == 4 })
+        _ = converter.candidates(for: "いく", leftContext: "")
+        converter.learn(second, for: "こうえん")
+        #expect(converter.candidates(for: "こうえん", leftContext: "").first == second)
 
         // 起動直後でも消せる。
         converter = try makeConverter()
@@ -123,7 +145,8 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         // 前回選んだ候補は、ユーザー辞書より優先される。
         converter.learn(
             try #require(
-                converter.candidates(for: "もなか", leftContext: "").first { $0.text == "最中" }))
+                converter.candidates(for: "もなか", leftContext: "").first { $0.text == "最中" }),
+            for: "もなか")
         #expect(texts("もなか").prefix(2) == ["最中", "Monaca"])
     }
 }

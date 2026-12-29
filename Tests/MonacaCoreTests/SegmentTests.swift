@@ -1,0 +1,196 @@
+import Testing
+
+@testable import MonacaCore
+
+/// 2 文字ごとに 1 文節とし、文節ごとに【】で囲む。2 番目の候補は〈〉で囲む。
+private final class ClauseConverter: KanaKanjiConverting {
+    var learned: [String] = []
+    var contexts: [String] = []
+
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
+        contexts.append(leftContext)
+        let characters = Array(reading)
+        let chunks = stride(from: 0, to: characters.count, by: 2).map {
+            String(characters[$0..<min($0 + 2, characters.count)])
+        }
+        return [("【", "】"), ("〈", "〉")].map { open, close in
+            let clauses = chunks.map {
+                ConversionCandidate.Clause(text: open + $0 + close, readingCount: $0.count)
+            }
+            return ConversionCandidate(
+                text: clauses.map(\.text).joined(), readingCount: reading.count,
+                firstClauseCount: clauses[0].readingCount,
+                clauses: clauses.count > 1 ? clauses : [])
+        }
+    }
+
+    func learn(_ candidate: ConversionCandidate, for reading: String) {
+        learned.append("\(reading)=\(candidate.text)")
+    }
+}
+
+/// 「あいうえおか」を変換した状態。
+private func converted(_ converter: ClauseConverter = ClauseConverter()) -> InputSession {
+    var session = InputSession(converter: converter)
+    for character in "aiueoka" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    return session
+}
+
+@Test func movesBetweenClausesAndWraps() {
+    var session = converted()
+    #expect(session.selectedText == "【あい】【うえ】【おか】")
+    for (leading, selected) in [("【あい】", "【うえ】"), ("【あい】【うえ】", "【おか】"), ("", "【あい】")] {
+        #expect(session.handle(.nextSegment) == InputResponse(consumed: true))
+        #expect(session.markedText == "【あい】【うえ】【おか】")
+        #expect(session.leadingText == leading)
+        #expect(session.selectedText == selected)
+    }
+    _ = session.handle(.previousSegment)
+    #expect(session.selectedText == "【おか】")
+}
+
+@Test func singleClauseDoesNotMove() {
+    var session = InputSession(converter: ClauseConverter())
+    for character in "ai" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    _ = session.handle(.down)
+    _ = session.handle(.nextSegment)
+    #expect(session.selectedText == "〈あい〉")
+    #expect(session.candidatePage?.selectedRow == 1)
+}
+
+@Test func commitsAndLearnsEveryChosenSegment() {
+    let converter = ClauseConverter()
+    var session = converted(converter)
+    _ = session.handle(.nextSegment) { "左" }
+    #expect(converter.contexts.last == "左【あい】")
+    _ = session.handle(.down)
+    _ = session.handle(.nextSegment)
+    // 移っても、選んだ候補は残る。
+    #expect(session.markedText == "【あい】〈うえ〉【おか】")
+    _ = session.handle(.previousSegment)
+    #expect(session.selectedText == "〈うえ〉")
+    #expect(converter.learned.isEmpty)
+    #expect(
+        session.handle(.enter) == InputResponse(consumed: true, commit: "【あい】〈うえ〉【おか】"))
+    #expect(!session.isComposing)
+    #expect(converter.learned == ["うえ=〈うえ〉", "おか=【おか】"])
+}
+
+@Test func backspaceEditsOnlySelectedSegment() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "【あい】うえ【おか】")
+    #expect(session.textBeforeCursor == "【あい】うえ")
+    #expect(session.candidatePage == nil)
+    _ = session.handle(.backspace)
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "【あい】【おか】")
+    #expect(session.textBeforeCursor == "【あい】")
+    // 打ち直した文字は、ライブ変換も普通の変換もできる。
+    for character in "kiku" { _ = session.handle(.character(character)) }
+    #expect(session.markedText == "【あい】きく【おか】")
+    session.updateLiveConversion(leftContext: "")
+    #expect(session.markedText == "【あい】【きく】【おか】")
+    _ = session.handle(.space)
+    _ = session.handle(.down)
+    #expect(session.markedText == "【あい】〈きく〉【おか】")
+    #expect(session.handle(.enter).commit == "【あい】〈きく〉【おか】")
+    #expect(!session.isComposing)
+}
+
+@Test func enterWhileEditingCommitsAsShown() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.backspace)
+    #expect(session.handle(.enter).commit == "【あい】うえ【おか】")
+    #expect(!session.isComposing)
+}
+
+@Test func backspaceContinuesIntoPreviousSegment() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    for _ in 0..<4 { _ = session.handle(.backspace) }
+    #expect(session.markedText == "あい【おか】")
+    for _ in 0..<2 { _ = session.handle(.backspace) }
+    #expect(session.markedText == "【おか】")
+    // 先頭まで消したら、それ以上は何も起きない。
+    #expect(session.handle(.backspace) == InputResponse(consumed: true))
+    #expect(session.markedText == "【おか】")
+    _ = session.handle(.space)
+    #expect(session.selectedText == "【おか】")
+}
+
+@Test func leavesEmptiedSegmentInBothDirections() {
+    for (key, expected) in [(InputKey.nextSegment, "【おか】"), (.previousSegment, "【あい】")] {
+        var session = converted()
+        _ = session.handle(.nextSegment)
+        for _ in 0..<3 { _ = session.handle(.backspace) }
+        _ = session.handle(key)
+        #expect(session.markedText == "【あい】【おか】")
+        #expect(session.selectedText == expected)
+    }
+}
+
+@Test func deletingEverythingEndsComposition() {
+    var session = InputSession(converter: ClauseConverter())
+    for character in "aiue" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    _ = session.handle(.previousSegment)
+    for _ in 0..<6 { _ = session.handle(.backspace) }
+    #expect(!session.isComposing)
+    #expect(session.markedText.isEmpty)
+}
+
+@Test func escapeRestoresWholeReading() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.escape)
+    #expect(session.markedText == "あいうえおか")
+    session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.backspace)
+    _ = session.handle(.escape)
+    #expect(session.markedText == "あいうえおか")
+    _ = session.handle(.escape)
+    #expect(!session.isComposing)
+}
+
+@Test func resizesMiddleSegment() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.expand)
+    #expect(session.markedText == "【あい】【うえ】【お】か")
+    #expect(session.selectedText == "【うえ】【お】")
+    _ = session.handle(.shrink)
+    _ = session.handle(.shrink)
+    #expect(session.markedText == "【あい】【う】えおか")
+    // まだ変換していない部分に移ると、変換する。
+    _ = session.handle(.nextSegment)
+    #expect(session.markedText == "【あい】【う】【えお】【か】")
+    #expect(session.leadingText == "【あい】【う】")
+}
+
+@Test func enterContinuesOnlyWhenReadingRemains() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.shrink)
+    #expect(session.handle(.enter).commit == "【あい】【う】")
+    #expect(session.selectedText == "【え】")
+    #expect(session.markedText == "【え】【おか】")
+    #expect(session.handle(.enter).commit == "【え】【おか】")
+    #expect(!session.isComposing)
+}
+
+@Test func directConversionStaysAfterMoving() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.convert(.fullwidthAlphanumeric))
+    #expect(session.markedText == "【あい】ｕｅ【おか】")
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.previousSegment)
+    #expect(session.selectedText == "ｕｅ")
+    #expect(session.candidatePage == nil)
+}

@@ -10,6 +10,9 @@ public enum InputKey: Equatable, Sendable {
     /// 変換範囲を伸ばす、縮める。
     case expand
     case shrink
+    /// 前後の変換範囲に移る。
+    case nextSegment
+    case previousSegment
     /// 文字種を直接指定して変換する。
     case convert(CharacterForm)
     /// Command、Control、Option を伴うキー。
@@ -31,25 +34,38 @@ public struct InputResponse: Equatable, Sendable {
 }
 
 /// 1 つの入力欄に対する状態遷移。
+///
+/// 未確定文字は「前の範囲、操作中の範囲、後ろの範囲」の順に並ぶ。
+/// 操作中の範囲は、selection があれば候補選択中、なければ入力中。
 public struct InputSession {
     private let converter: any KanaKanjiConverting
+    private var before: [Segment] = []
     private var composer = RomajiComposer()
-    /// nil なら入力中、値があれば候補選択中。
     private var selection: CandidateSelection?
     private var live = LiveConversion()
+    private var after: [Segment] = []
 
     public init(converter: any KanaKanjiConverting) {
         self.converter = converter
     }
 
-    public var isComposing: Bool { selection != nil || !composer.isEmpty }
-    public var markedText: String {
-        selection.map { $0.selected.text + $0.rest } ?? live.apply(to: composer.displayText)
-    }
-    /// markedText のうち、選択中の候補が占める先頭部分。
+    public var isComposing: Bool { selection != nil || !composer.isEmpty || hasSurroundings }
+    public var markedText: String { before.text + currentText + after.text }
+    /// markedText のうち、操作中の範囲より前にある部分。
+    public var leadingText: String { before.text }
+    /// 選択中の候補。markedText の中で leadingText の直後にある。
     public var selectedText: String? { selection?.selected.text }
+    /// markedText のうち、カーソルより前にある部分。
+    public var textBeforeCursor: String {
+        selection == nil ? before.text + currentText : markedText
+    }
     public var candidatePage: CandidatePage? {
         selection.flatMap { $0.isDirect ? nil : $0.page }
+    }
+
+    private var hasSurroundings: Bool { !before.isEmpty || !after.isEmpty }
+    private var currentText: String {
+        selection.map { $0.selected.text + $0.rest } ?? live.apply(to: composer.displayText)
     }
 
     /// ライブ変換で、まだ変換していない読みがあるか。
@@ -63,7 +79,7 @@ public struct InputSession {
     public mutating func updateLiveConversion(leftContext: String) {
         guard needsLiveConversion else { return }
         let reading = composer.kana
-        let candidate = converter.candidates(for: reading, leftContext: leftContext)
+        let candidate = converter.candidates(for: reading, leftContext: leftContext + before.text)
             .first { $0.readingCount == reading.count && !$0.text.isEmpty }
         live.record(candidate?.text ?? reading, readingCount: reading.count)
     }
@@ -82,21 +98,30 @@ public struct InputSession {
 
         switch key {
         case .space:
-            startSelection(source: composer.flushed, leftContext: leftContext())
+            if composer.isEmpty {
+                // 消して空にした範囲には変換するものがないので、隣に移る。
+                moveSegment(by: after.isEmpty ? -1 : 1, leftContext: leftContext)
+            } else {
+                startSelection(source: composer.flushed, leftContext: leftContext)
+            }
         case .convert(let form):
             let source = composer.flushed
+            guard !source.isEmpty else { break }
             convert(source, count: source.kana.count, to: form, current: source.kana)
+        case .nextSegment where hasSurroundings:
+            moveSegment(by: 1, leftContext: leftContext)
+        case .previousSegment where hasSurroundings:
+            moveSegment(by: -1, leftContext: leftContext)
         case .enter:
-            return InputResponse(consumed: true, commit: commit())
+            return InputResponse(consumed: true, commit: commitChosen())
         case .backspace:
-            composer.deleteBackward()
-            if composer.isEmpty { clear() } else { live.truncate(to: composer.kana.count) }
+            deleteBackward()
         case .escape:
-            if live.isShown { live.suspend() } else { clear() }
+            if live.isShown || hasSurroundings { returnToReading() } else { clear() }
         case .shortcut:
             // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
-            return InputResponse(consumed: false, commit: commit())
-        case .up, .down, .expand, .shrink, .other, .character:
+            return InputResponse(consumed: false, commit: commitChosen())
+        case .up, .down, .expand, .shrink, .nextSegment, .previousSegment, .other, .character:
             // 未確定文字を壊さないよう受け止める。
             break
         }
@@ -123,27 +148,28 @@ public struct InputSession {
         case .up:
             selection?.move(by: -1)
         case .expand:
-            resize(to: selection?.expandedCount, leftContext: leftContext)
+            expand(leftContext: leftContext)
         case .shrink:
             resize(to: selection?.shrunkCount, leftContext: leftContext)
+        case .nextSegment:
+            moveSegment(by: 1, leftContext: leftContext)
+        case .previousSegment:
+            moveSegment(by: -1, leftContext: leftContext)
         case .enter:
             return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
-        case .backspace, .escape:
-            // 読みに戻す。
-            composer = RomajiComposer(text: selection?.source ?? KanaText())
-            selection = nil
-            live.suspend()
+        case .backspace:
+            editSelected()
+        case .escape:
+            returnToReading()
         case .shortcut:
-            learnSelected()
-            return InputResponse(consumed: false, commit: commit())
+            return InputResponse(consumed: false, commit: commitChosen())
         case .character(let character):
             if let number = character.wholeNumberValue, selection?.isDirect == false {
                 guard selection?.select(number: number) == true else { break }
                 return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
             }
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
-            learnSelected()
-            let text = commit()
+            let text = commitChosen()
             return InputResponse(consumed: handle(key).consumed, commit: text)
         case .other:
             break
@@ -155,38 +181,160 @@ public struct InputSession {
     /// キー操作で選んだとは限らないため、学習はしない。
     public mutating func commit() -> String? {
         guard isComposing else { return nil }
-        let text = selection == nil ? live.apply(to: composer.committedText) : markedText
+        let text =
+            selection == nil
+            ? before.text + live.apply(to: composer.committedText) + after.text : markedText
         clear()
-        return text
+        // 範囲をすべて消したあとなど、確定する文字がないこともある。
+        return text.isEmpty ? nil : text
     }
 
     private mutating func clear() {
+        before = []
         composer = RomajiComposer()
         selection = nil
         live = LiveConversion()
+        after = []
     }
 
-    /// 選択中の候補だけを確定し、残りの読みがあれば続けて変換する。
+    /// 選んだ候補を学習しながら、表示どおりにすべて確定する。
+    private mutating func commitChosen() -> String? {
+        learn(before + (selection.map { [$0.headSegment] } ?? []) + after)
+        return commit()
+    }
+
+    /// 操作中の範囲までを確定し、まだ変換していない範囲があれば続けて変換する。
+    /// すべて変換済みなら、最後まで確定する。
     private mutating func commitSelected(leftContext: () -> String) -> String? {
         guard let current = selection else { return nil }
-        learnSelected()
+        let rest = current.source.split(at: current.selected.readingCount).tail
+        let remaining = (rest.isEmpty ? [] : [Segment(reading: rest)]) + after
+        guard remaining.contains(where: { $0.kind == .reading }) else { return commitChosen() }
+        learn(before + [current.headSegment])
+        let text = before.text + current.selected.text
         clear()
-        if !current.rest.isEmpty {
-            // 今から確定する文字は、まだアプリ側の文字列に入っていない。
-            startSelection(
-                source: current.source.split(at: current.selected.readingCount).tail,
-                leftContext: leftContext() + current.selected.text)
+        // 今から確定する文字は、まだアプリ側の文字列に入っていない。
+        focus(0, of: remaining, leftContext: { leftContext() + text })
+        return text
+    }
+
+    private func learn(_ segments: [Segment]) {
+        // 直接変換した文字列や、文節に分けただけの範囲には候補がないため、学習できない。
+        for segment in segments {
+            if let candidate = segment.candidate {
+                converter.learn(candidate, for: segment.source.kana)
+            }
         }
-        return current.selected.text
+    }
+
+    /// 全体を 1 つの読みに戻す。
+    private mutating func returnToReading() {
+        var source = before.source
+        source.append(selection?.source ?? composer.flushed)
+        source.append(after.source)
+        clear()
+        composer = RomajiComposer(text: source)
+        live.suspend()
+    }
+
+    /// 操作中の範囲だけを読みに戻す。前後の範囲はそのまま残る。
+    private mutating func editSelected() {
+        guard let current = selection else { return }
+        let (head, rest) = current.source.split(at: current.selected.readingCount)
+        if !rest.isEmpty { after.insert(Segment(reading: rest), at: 0) }
+        edit(head)
+    }
+
+    private mutating func edit(_ source: KanaText) {
+        composer = RomajiComposer(text: source)
+        selection = nil
+        live = LiveConversion()
+        live.suspend()
+    }
+
+    private mutating func deleteBackward() {
+        if composer.isEmpty {
+            // この範囲は消し終えたので、前の範囲を直せるようにする。
+            if let previous = before.popLast() { edit(previous.source) }
+            return
+        }
+        composer.deleteBackward()
+        if composer.isEmpty {
+            // 打ち直す文字は、またライブ変換する。
+            live = LiveConversion()
+        } else {
+            live.truncate(to: composer.kana.count)
+        }
+    }
+
+    /// 前後の範囲に移る。端まで行くと反対側に回る。
+    private mutating func moveSegment(by offset: Int, leftContext: () -> String) {
+        let current: [Segment]
+        if let selection {
+            current = selection.segments
+        } else if composer.isEmpty {
+            current = []
+        } else if live.isShown {
+            let source = composer.flushed
+            current = [
+                Segment(source: source, text: live.apply(to: source.kana), kind: .converted)
+            ]
+        } else {
+            current = [Segment(reading: composer.flushed)]
+        }
+        let all = before + current + after
+        // 操作中の範囲が空なら、その位置にはもう次の範囲がある。
+        let step = current.isEmpty && offset > 0 ? offset - 1 : offset
+        guard !all.isEmpty, all.count > 1 || current.isEmpty else { return }
+        focus((before.count + step + all.count) % all.count, of: all, leftContext: leftContext)
+    }
+
+    private mutating func focus(
+        _ index: Int, of segments: [Segment], leftContext: () -> String
+    ) {
+        clear()
+        before = Array(segments[..<index])
+        after = Array(segments[(index + 1)...])
+        let segment = segments[index]
+        let count = segment.source.kana.count
+        switch segment.kind {
+        case .reading:
+            startSelection(source: segment.source, leftContext: leftContext)
+        case .converted:
+            selection = CandidateSelection(
+                source: segment.source,
+                candidates: converter.candidates(
+                    for: segment.source.kana, leftContext: leftContext() + before.text),
+                resizedCount: count, shownText: segment.text)
+        case .direct:
+            selection = CandidateSelection(
+                source: segment.source, directText: segment.text, count: count)
+        }
+    }
+
+    /// 変換範囲を 1 文字伸ばす。足りなければ、後ろの範囲から取り込む。
+    private mutating func expand(leftContext: () -> String) {
+        guard let current = selection else { return }
+        if let count = current.expandedCount {
+            resize(to: count, leftContext: leftContext)
+        } else if !after.isEmpty {
+            var source = current.source
+            source.append(after.removeFirst().source)
+            resize(source, to: current.selected.readingCount + 1, leftContext: leftContext)
+        }
     }
 
     /// 読みの先頭 count 文字だけを変換し直す。nil なら何もしない。
     private mutating func resize(to count: Int?, leftContext: () -> String) {
         guard let count, let source = selection?.source else { return }
+        resize(source, to: count, leftContext: leftContext)
+    }
+
+    private mutating func resize(_ source: KanaText, to count: Int, leftContext: () -> String) {
         selection = CandidateSelection(
             source: source,
             candidates: converter.candidates(
-                for: String(source.kana.prefix(count)), leftContext: leftContext()),
+                for: String(source.kana.prefix(count)), leftContext: leftContext() + before.text),
             resizedCount: count)
     }
 
@@ -199,15 +347,13 @@ public struct InputSession {
         selection = CandidateSelection(source: source, directText: text, count: count)
     }
 
-    private func learnSelected() {
-        // 直接変換した文字列は変換エンジンの候補ではないため、学習できない。
-        if let selection, !selection.isDirect { converter.learn(selection.selected) }
-    }
-
-    private mutating func startSelection(source: KanaText, leftContext: String) {
+    private mutating func startSelection(source: KanaText, leftContext: () -> String) {
+        composer = RomajiComposer()
+        live = LiveConversion()
         selection = CandidateSelection(
             source: source,
-            candidates: converter.candidates(for: source.kana, leftContext: leftContext))
+            candidates: converter.candidates(
+                for: source.kana, leftContext: leftContext() + before.text))
     }
 
     private static func startsComposition(_ character: Character) -> Bool {

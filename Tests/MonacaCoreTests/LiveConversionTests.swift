@@ -15,7 +15,7 @@ private final class RecordingConverter: KanaKanjiConverting {
         ]
     }
 
-    func learn(_ candidate: ConversionCandidate) { learned.append(candidate.text) }
+    func learn(_ candidate: ConversionCandidate, for reading: String) { learned.append(candidate.text) }
 }
 
 /// 1 文字打つごとに、ライブ変換が追いついた状態にする。

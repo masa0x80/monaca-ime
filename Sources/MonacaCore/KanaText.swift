@@ -15,6 +15,10 @@ struct KanaText: Equatable, Sendable {
         units.append(Unit(kana: kana, keys: keys))
     }
 
+    mutating func append(_ other: KanaText) {
+        units += other.units
+    }
+
     mutating func removeLast() {
         self = split(at: kana.count - 1).head
     }

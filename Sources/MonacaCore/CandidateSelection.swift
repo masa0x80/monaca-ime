@@ -12,16 +12,29 @@ struct CandidateSelection {
     let candidates: [ConversionCandidate]
     private(set) var index = 0
 
-    /// - Parameter resizedCount: 指定すると、ちょうどその範囲を変換した候補だけを使う。
-    init(source: KanaText, candidates: [ConversionCandidate], resizedCount: Int? = nil) {
+    /// - Parameters:
+    ///   - resizedCount: 指定すると、ちょうどその範囲を変換した候補だけを使う。
+    ///   - shownText: 指定すると、その文字列を選んだ状態から始める。
+    init(
+        source: KanaText, candidates: [ConversionCandidate], resizedCount: Int? = nil,
+        shownText: String? = nil
+    ) {
         let reading = source.kana
         let accepted = resizedCount.map { $0...$0 } ?? 1...reading.count
         var seen = Set<String>()
-        let usable = candidates.filter {
+        var usable = candidates.filter {
             !$0.text.isEmpty && accepted.contains($0.readingCount)
                 && seen.insert($0.text).inserted
         }
         let count = resizedCount ?? reading.count
+        if let shownText {
+            // 文全体の中で変換した結果なので、その部分だけの候補にはないことがある。
+            if let shown = usable.firstIndex(where: { $0.text == shownText }) {
+                index = shown
+            } else {
+                usable.insert(ConversionCandidate(text: shownText, readingCount: count), at: 0)
+            }
+        }
         self.source = source
         self.reading = reading
         isDirect = false
@@ -53,6 +66,30 @@ struct CandidateSelection {
             pageNumber: index / Self.pageSize + 1,
             pageCount: (candidates.count + Self.pageSize - 1) / Self.pageSize
         )
+    }
+
+    /// 今の表示を、範囲ごとに分けたもの。移動できるように、区切り直していなければ文節で分ける。
+    var segments: [Segment] {
+        let (head, tail) = source.split(at: selected.readingCount)
+        var result: [Segment] = []
+        if resizedCount == nil, selected.clauses.count > 1 {
+            var remaining = head
+            for clause in selected.clauses {
+                let parts = remaining.split(at: clause.readingCount)
+                result.append(Segment(source: parts.head, text: clause.text, kind: .converted))
+                remaining = parts.tail
+            }
+        } else {
+            result.append(headSegment)
+        }
+        if !tail.isEmpty { result.append(Segment(reading: tail)) }
+        return result
+    }
+    /// 選択中の候補を、文節で分けずに 1 つの範囲にしたもの。
+    var headSegment: Segment {
+        Segment(
+            source: source.split(at: selected.readingCount).head, text: selected.text,
+            kind: isDirect ? .direct : .converted, candidate: isDirect ? nil : selected)
     }
 
     /// 変換範囲を 1 文字伸ばした長さ。これ以上伸ばせなければ nil。

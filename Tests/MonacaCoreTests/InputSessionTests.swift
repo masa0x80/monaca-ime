@@ -23,7 +23,8 @@ private func session(typing input: String) -> InputSession {
 }
 
 @Test(arguments: [
-    InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink, .other, .character("1"), .character("A"),
+    InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
+    .nextSegment, .previousSegment, .up, .down, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
@@ -57,7 +58,7 @@ func passesKeysThroughWhenIdle(key: InputKey) {
     #expect(!session.isComposing)
 }
 
-@Test(arguments: [InputKey.up, .down, .expand, .shrink, .other])
+@Test(arguments: [InputKey.up, .down, .expand, .shrink, .nextSegment, .previousSegment, .other])
 func otherKeysKeepComposition(key: InputKey) {
     var session = session(typing: "kana")
     #expect(session.handle(key) == InputResponse(consumed: true))
@@ -149,7 +150,7 @@ private final class RecordingConverter: KanaKanjiConverting {
         return [ConversionCandidate(text: "蚊", readingCount: 1)]
     }
 
-    func learn(_ candidate: ConversionCandidate) { learned.append(candidate.text) }
+    func learn(_ candidate: ConversionCandidate, for reading: String) { learned.append(candidate.text) }
 }
 
 @Test func passesLeftContextIncludingPartialCommit() {
@@ -198,7 +199,7 @@ private final class BracketConverter: KanaKanjiConverting {
         ]
     }
 
-    func learn(_ candidate: ConversionCandidate) { learned.append(candidate) }
+    func learn(_ candidate: ConversionCandidate, for reading: String) { learned.append(candidate) }
 }
 
 @Test func resizesConversionRange() {

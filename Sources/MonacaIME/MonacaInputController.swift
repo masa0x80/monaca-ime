@@ -155,11 +155,12 @@ final class MonacaInputController: IMKInputController {
         if let selected = session.selectedText {
             marked.addAttribute(
                 .underlineStyle, value: NSUnderlineStyle.thick.rawValue,
-                range: NSRange(location: 0, length: selected.utf16.count))
+                range: NSRange(
+                    location: session.leadingText.utf16.count, length: selected.utf16.count))
         }
         client.setMarkedText(
             marked,
-            selectionRange: NSRange(location: text.utf16.count, length: 0),
+            selectionRange: NSRange(location: session.textBeforeCursor.utf16.count, length: 0),
             replacementRange: Self.noReplacement
         )
     }
@@ -169,7 +170,12 @@ final class MonacaInputController: IMKInputController {
         var lineRect = NSRect.zero
         var level = NSWindow.Level.popUpMenu
         if page != nil {
-            _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+            let index = session.leadingText.utf16.count
+            _ = client.attributes(forCharacterIndex: index, lineHeightRectangle: &lineRect)
+            if lineRect == .zero, index > 0 {
+                // 途中の位置を答えられないアプリでは、先頭に出す。
+                _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+            }
             level = NSWindow.Level(rawValue: max(level.rawValue, Int(client.windowLevel()) + 1))
         }
         MainActor.assumeIsolated {
@@ -191,6 +197,21 @@ extension InputKey {
             return
         case (.shift, 123, _), (.control, _, "i"):
             self = .shrink
+            return
+        case (.control, _, "n"):
+            self = .down
+            return
+        case (.control, _, "p"):
+            self = .up
+            return
+        case (.control, _, "f"):
+            self = .nextSegment
+            return
+        case (.control, _, "b"):
+            self = .previousSegment
+            return
+        case (.control, _, "h"):
+            self = .backspace
             return
         case (.control, _, "j"):
             self = .convert(.hiragana)
