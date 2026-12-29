@@ -2,6 +2,7 @@
 public struct RomajiComposer: Equatable, Sendable {
     /// かなになった部分。
     private var text: KanaText
+    var kana: String { text.kana }
     /// まだかなになっていないローマ字。
     private var pending = ""
 

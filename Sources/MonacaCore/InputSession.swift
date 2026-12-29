@@ -36,6 +36,7 @@ public struct InputSession {
     private var composer = RomajiComposer()
     /// nil なら入力中、値があれば候補選択中。
     private var selection: CandidateSelection?
+    private var live = LiveConversion()
 
     public init(converter: any KanaKanjiConverting) {
         self.converter = converter
@@ -43,12 +44,28 @@ public struct InputSession {
 
     public var isComposing: Bool { selection != nil || !composer.isEmpty }
     public var markedText: String {
-        selection.map { $0.selected.text + $0.rest } ?? composer.displayText
+        selection.map { $0.selected.text + $0.rest } ?? live.apply(to: composer.displayText)
     }
     /// markedText のうち、選択中の候補が占める先頭部分。
     public var selectedText: String? { selection?.selected.text }
     public var candidatePage: CandidatePage? {
         selection.flatMap { $0.isDirect ? nil : $0.page }
+    }
+
+    /// ライブ変換で、まだ変換していない読みがあるか。
+    public var needsLiveConversion: Bool {
+        selection == nil && live.needsUpdate(for: composer.kana)
+    }
+
+    /// 入力中の読みを変換し、markedText に反映する。末尾のローマ字は変換しない。
+    ///
+    /// 変換には時間がかかるため、handle(_:leftContext:) では行わず、打鍵の合間に呼んでもらう。
+    public mutating func updateLiveConversion(leftContext: String) {
+        guard needsLiveConversion else { return }
+        let reading = composer.kana
+        let candidate = converter.candidates(for: reading, leftContext: leftContext)
+            .first { $0.readingCount == reading.count && !$0.text.isEmpty }
+        live.record(candidate?.text ?? reading, readingCount: reading.count)
     }
 
     /// - Parameter leftContext: 未確定文字の直前にある文字列。変換するときだけ呼ばれる。
@@ -73,8 +90,9 @@ public struct InputSession {
             return InputResponse(consumed: true, commit: commit())
         case .backspace:
             composer.deleteBackward()
+            if composer.isEmpty { clear() } else { live.truncate(to: composer.kana.count) }
         case .escape:
-            composer = RomajiComposer()
+            if live.isShown { live.suspend() } else { clear() }
         case .shortcut:
             // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
             return InputResponse(consumed: false, commit: commit())
@@ -114,6 +132,7 @@ public struct InputSession {
             // 読みに戻す。
             composer = RomajiComposer(text: selection?.source ?? KanaText())
             selection = nil
+            live.suspend()
         case .shortcut:
             learnSelected()
             return InputResponse(consumed: false, commit: commit())
@@ -136,18 +155,22 @@ public struct InputSession {
     /// キー操作で選んだとは限らないため、学習はしない。
     public mutating func commit() -> String? {
         guard isComposing else { return nil }
-        let text = selection == nil ? composer.committedText : markedText
+        let text = selection == nil ? live.apply(to: composer.committedText) : markedText
+        clear()
+        return text
+    }
+
+    private mutating func clear() {
         composer = RomajiComposer()
         selection = nil
-        return text
+        live = LiveConversion()
     }
 
     /// 選択中の候補だけを確定し、残りの読みがあれば続けて変換する。
     private mutating func commitSelected(leftContext: () -> String) -> String? {
         guard let current = selection else { return nil }
         learnSelected()
-        composer = RomajiComposer()
-        selection = nil
+        clear()
         if !current.rest.isEmpty {
             // 今から確定する文字は、まだアプリ側の文字列に入っていない。
             startSelection(
