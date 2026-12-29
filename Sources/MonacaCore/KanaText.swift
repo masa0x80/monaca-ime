@@ -19,10 +19,6 @@ struct KanaText: Equatable, Sendable {
         units += other.units
     }
 
-    mutating func removeLast() {
-        self = split(at: kana.count - 1).head
-    }
-
     /// かなの文字数で前後に分ける。
     ///
     /// 「きゃ」（kya）の途中で分けるときは、打鍵を分けられないので標準的な綴りで補う。

@@ -181,7 +181,7 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
         var session = InputSession(converter: converter)
         for character in "watashihagakuseidesu" { _ = session.handle(.character(character)) }
         _ = session.handle(.space)
-        _ = session.handle(.nextSegment)
+        _ = session.handle(.forward)
         #expect(session.markedText == "私は学生です")
         #expect(session.selectedText == "学生です")
         _ = session.handle(.backspace)

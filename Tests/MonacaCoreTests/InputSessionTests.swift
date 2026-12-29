@@ -24,7 +24,7 @@ private func session(typing input: String) -> InputSession {
 
 @Test(arguments: [
     InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
-    .nextSegment, .previousSegment, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .up, .down, .other, .character("1"), .character("A"),
+    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .up, .down, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
@@ -58,7 +58,7 @@ func passesKeysThroughWhenIdle(key: InputKey) {
     #expect(!session.isComposing)
 }
 
-@Test(arguments: [InputKey.up, .down, .expand, .shrink, .nextSegment, .previousSegment,
+@Test(arguments: [InputKey.up, .down, .expand, .shrink, .forward, .backward,
     .moveToStart, .moveToEnd, .deleteForward, .other])
 func otherKeysKeepComposition(key: InputKey) {
     var session = session(typing: "kana")

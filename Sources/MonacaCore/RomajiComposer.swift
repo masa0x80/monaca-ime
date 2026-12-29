@@ -1,56 +1,87 @@
 /// 打鍵を受け取り、確定前のかなを組み立てる。
 public struct RomajiComposer: Equatable, Sendable {
-    /// カーソルより前の、かなになった部分。
+    /// かなになった部分。カーソルの後ろも含む。
+    ///
+    /// カーソルの位置で分けると「きゃ」の打鍵が崩れるので、編集するときまで分けない。
     private var text: KanaText
-    var kana: String { text.kana }
+    /// カーソルより前にある、かなの文字数。
+    private var cursor: Int
     /// まだかなになっていないローマ字。カーソルの直前にある。
     private var pending = ""
-    /// カーソルより後ろの部分。
-    private var trailing = KanaText()
 
     public init() {
         self.init(text: KanaText())
     }
 
+    /// カーソルは末尾に置く。
     init(text: KanaText) {
         self.text = text
+        cursor = text.kana.count
     }
 
-    public var isEmpty: Bool { text.isEmpty && pending.isEmpty && trailing.isEmpty }
-    public var displayText: String { textBeforeCursor + trailing.kana }
-    public var textBeforeCursor: String { text.kana + pending }
-    var isCursorAtEnd: Bool { trailing.isEmpty }
+    /// カーソルより前の、かなになった部分。
+    var kana: String { String(text.kana.prefix(cursor)) }
+    public var isEmpty: Bool { text.isEmpty && pending.isEmpty }
+    public var displayText: String { textBeforeCursor + text.kana.dropFirst(cursor) }
+    public var textBeforeCursor: String { kana + pending }
+    var isCursorAtEnd: Bool { cursor == text.kana.count }
     /// 確定するときの文字列。末尾に残った「n」は「ん」とみなす。
     public var committedText: String { flushed.kana }
     /// 残ったローマ字も含めた、確定するときの読み。
     var flushed: KanaText {
-        var result = text
-        if pending == "n" {
-            result.append("ん", keys: pending)
-        } else {
-            for character in pending { result.append(String(character), keys: String(character)) }
-        }
-        result.append(trailing)
-        return result
+        var result = self
+        result.flush()
+        return result.text
     }
 
-    /// 入力途中のローマ字は、確定するときと同じように区切ってから動かす。
-    mutating func moveCursorToStart() {
-        trailing = flushed
-        text = KanaText()
+    private mutating func flush() {
+        let keys = pending
         pending = ""
+        if keys == "n" {
+            insert("ん", keys: keys)
+        } else {
+            for character in keys { insert(String(character), keys: String(character)) }
+        }
+    }
+
+    private mutating func insert(_ kana: String, keys: String) {
+        let (head, tail) = text.split(at: cursor)
+        text = head
+        text.append(kana, keys: keys)
+        text.append(tail)
+        cursor += kana.count
+    }
+
+    /// カーソルの直前の count 文字を消す。
+    private mutating func removeBeforeCursor(_ count: Int) {
+        let (head, tail) = text.split(at: cursor)
+        cursor -= count
+        text = head.split(at: cursor).head
+        text.append(tail)
+    }
+
+    /// カーソルを動かす。端で止まる。入力途中のローマ字は、確定するときと同じように区切る。
+    mutating func moveCursor(by offset: Int) {
+        flush()
+        cursor = min(max(cursor + offset, 0), text.kana.count)
+    }
+
+    mutating func moveCursorToStart() {
+        flush()
+        cursor = 0
     }
 
     mutating func moveCursorToEnd() {
         guard !isCursorAtEnd else { return }
-        self = RomajiComposer(text: flushed)
+        flush()
+        cursor = text.kana.count
     }
 
     public mutating func append(_ character: Character) {
         pending.append(character)
         while let first = pending.first {
             if let converted = RomajiTable.entries[pending] {
-                text.append(converted, keys: pending)
+                insert(converted, keys: pending)
                 pending = ""
                 return
             }
@@ -66,7 +97,7 @@ public struct RomajiComposer: Equatable, Sendable {
                 } else {
                     String(first)
                 }
-            text.append(kana, keys: String(first))
+            insert(kana, keys: String(first))
             pending = String(rest)
         }
     }
@@ -74,7 +105,7 @@ public struct RomajiComposer: Equatable, Sendable {
     /// カーソルの直前を消す。カーソルが先頭にあれば何もしない。
     public mutating func deleteBackward() {
         if pending.isEmpty {
-            if !text.isEmpty { text.removeLast() }
+            if cursor > 0 { removeBeforeCursor(1) }
         } else {
             pending.removeLast()
         }
@@ -82,7 +113,10 @@ public struct RomajiComposer: Equatable, Sendable {
 
     /// カーソルの直後を消す。カーソルが末尾にあれば何もしない。
     mutating func deleteForward() {
-        if !trailing.isEmpty { trailing = trailing.split(at: 1).tail }
+        guard !isCursorAtEnd else { return }
+        let (head, tail) = text.split(at: cursor)
+        text = head
+        text.append(tail.split(at: 1).tail)
     }
 
     /// カーソルの直前の単語を消す。入力途中のローマ字があれば、それだけを消す。
@@ -90,9 +124,8 @@ public struct RomajiComposer: Equatable, Sendable {
     mutating func deleteWordBackward(lastWordCount: (String) -> Int) {
         if !pending.isEmpty {
             pending = ""
-        } else if !text.isEmpty {
-            let count = kana.count
-            text = text.split(at: count - min(max(lastWordCount(kana), 1), count)).head
+        } else if cursor > 0 {
+            removeBeforeCursor(min(max(lastWordCount(kana), 1), cursor))
         }
     }
 

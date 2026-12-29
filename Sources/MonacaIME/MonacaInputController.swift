@@ -205,10 +205,10 @@ extension InputKey {
             self = .up
             return
         case (.control, _, "f"):
-            self = .nextSegment
+            self = .forward
             return
         case (.control, _, "b"):
-            self = .previousSegment
+            self = .backward
             return
         case (.control, _, "a"):
             self = .moveToStart

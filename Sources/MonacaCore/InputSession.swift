@@ -14,9 +14,9 @@ public enum InputKey: Equatable, Sendable {
     /// 変換範囲を伸ばす、縮める。
     case expand
     case shrink
-    /// 前後の変換範囲に移る。
-    case nextSegment
-    case previousSegment
+    /// 候補選択中は前後の変換範囲に移る。入力中はカーソルを 1 文字動かす。
+    case forward
+    case backward
     /// 読みの先頭、末尾にカーソルを動かす。
     case moveToStart
     case moveToEnd
@@ -118,14 +118,15 @@ public struct InputSession {
             let source = composer.flushed
             guard !source.isEmpty else { break }
             convert(source, count: source.kana.count, to: form, current: source.kana)
-        case .nextSegment where hasSurroundings:
-            moveSegment(by: 1, leftContext: leftContext)
-        case .previousSegment where hasSurroundings:
-            moveSegment(by: -1, leftContext: leftContext)
-        case .moveToStart:
+        case .backward where !composer.isEmpty:
             // 変換した表示の中では位置が決まらないので、読みに戻してから動かす。
             live.suspend()
+            composer.moveCursor(by: -1)
+        case .moveToStart where !composer.isEmpty:
+            live.suspend()
             composer.moveCursorToStart()
+        case .forward where !composer.isCursorAtEnd:
+            composer.moveCursor(by: 1)
         case .moveToEnd:
             composer.moveCursorToEnd()
         case .enter:
@@ -144,7 +145,7 @@ public struct InputSession {
         case .shortcut:
             // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
             return InputResponse(consumed: false, commit: commitChosen())
-        case .up, .down, .expand, .shrink, .nextSegment, .previousSegment, .other, .character:
+        case .up, .down, .expand, .shrink, .forward, .backward, .moveToStart, .other, .character:
             // 未確定文字を壊さないよう受け止める。
             break
         }
@@ -175,9 +176,9 @@ public struct InputSession {
         case .shrink:
             refineSelected()
             resize(to: selection?.shrunkCount, leftContext: leftContext)
-        case .nextSegment:
+        case .forward:
             moveSegment(by: 1, leftContext: leftContext)
-        case .previousSegment:
+        case .backward:
             moveSegment(by: -1, leftContext: leftContext)
         case .enter:
             return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
@@ -305,19 +306,8 @@ public struct InputSession {
     /// 前後の範囲に移る。端まで行くと反対側に回る。
     private mutating func moveSegment(by offset: Int, leftContext: () -> String) {
         refineSelected()
-        let current: [Segment]
-        if let selection {
-            current = selection.segments
-        } else if composer.isEmpty {
-            current = []
-        } else if live.isShown {
-            let source = composer.flushed
-            current = [
-                Segment(source: source, text: live.apply(to: source.kana), kind: .converted)
-            ]
-        } else {
-            current = [Segment(reading: composer.flushed)]
-        }
+        // 候補選択中でなければ、読みをすべて消した範囲にいる。
+        let current = selection?.segments ?? []
         let all = before + current + after
         // 操作中の範囲が空なら、その位置にはもう次の範囲がある。
         let step = current.isEmpty && offset > 0 ? offset - 1 : offset
