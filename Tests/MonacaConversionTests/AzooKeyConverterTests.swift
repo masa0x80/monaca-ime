@@ -17,7 +17,7 @@ private let dictionaryURL =
 @Test(arguments: [
     ("がっこう", "学校"),
     ("にほんご", "日本語"),
-    ("きょうはいいてんきです", "今日はいい天気です"),
+    ("きょうもいいてんき", "今日もいい天気"),
 ])
 func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
@@ -28,12 +28,12 @@ func offersExpectedCandidateNearTop(reading: String, expected: String) throws {
 
 @Test func offersPartialCandidates() throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
-    let candidates = converter.candidates(for: "きょうはいいてんきです", leftContext: "")
+    let candidates = converter.candidates(for: "きょうもいいてんき", leftContext: "")
     #expect(candidates.contains { $0.text == "今日" && $0.readingCount == 3 })
 }
 
 @Test(arguments: [
-    ("わたしはがくせいです", "私は学生です", 4),
+    ("きょうもいいてんきです", "今日もいい天気です", 4),
     // 文節の境目がないときは、最初の単語。
     ("とうきょうとにすんでいます", "東京都に住んでいます", 6),
     ("がっこう", "学校", 4),
@@ -42,19 +42,19 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
     let candidate = try #require(
         converter.candidates(for: reading, leftContext: "").first { $0.text == text })
-    #expect(candidate.firstClauseCount == expected)
+    #expect(converter.refiningClauses(of: candidate, for: reading).firstClauseCount == expected)
 }
 
 @Test func reportsClauses() throws {
     let converter = try #require(AzooKeyConverter(dictionaryURL: dictionaryURL))
     func clauses(_ reading: String, _ text: String) throws -> [ConversionCandidate.Clause] {
-        try #require(
-            converter.candidates(for: reading, leftContext: "").first { $0.text == text }
-        ).clauses
+        let candidate = try #require(
+            converter.candidates(for: reading, leftContext: "").first { $0.text == text })
+        return converter.refiningClauses(of: candidate, for: reading).clauses
     }
     #expect(
-        try clauses("わたしはがくせいです", "私は学生です") == [
-            .init(text: "私は", readingCount: 4), .init(text: "学生です", readingCount: 6),
+        try clauses("きょうもいいてんきです", "今日もいい天気です") == [
+            .init(text: "今日も", readingCount: 4), .init(text: "いい天気です", readingCount: 7),
         ])
     #expect(try clauses("がっこう", "学校").isEmpty)
 }
@@ -67,7 +67,7 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
 @Suite(.serialized) struct ModelTests {
     /// 辞書だけでは 1 位にならない文。モデルは `make test` が用意する。
     @Test(arguments: [
-        ("きょうはいいてんきです", "今日はいい天気です"),
+        ("きょうもいいてんき", "今日もいい天気"),
         ("かんじへんかんをためす", "漢字変換を試す"),
     ])
     func zenzRanksExpectedCandidateFirst(reading: String, expected: String) throws {
@@ -161,31 +161,56 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
             AzooKeyConverter(
                 dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5,
                 learningDirectoryURL: directory))
-        let reading = "わたしはがくせいです"
+        // 「です」が付くと、辞書に 1 語では載っていない。
+        let reading = "きょうもいいてんきです"
         for _ in 0..<2 {
             let candidate = try #require(
                 converter.candidates(for: reading, leftContext: "")
-                    .first { $0.text == "私は学生です" })
+                    .first { $0.text == "今日もいい天気です" })
             let refined = converter.refiningClauses(of: candidate, for: reading)
             #expect(refined.text == candidate.text)
             #expect(refined.firstClauseCount == 4)
-            #expect(refined.clauses.map(\.text) == ["私は", "学生です"])
+            #expect(refined.clauses.map(\.text) == ["今日も", "いい天気です"])
             #expect(converter.lastWordCount(of: reading) == 2)
-            #expect(converter.lastWordCount(of: "わたしはがくせい") == 4)
+            #expect(converter.lastWordCount(of: "きょうもいいてんき") == 5)
             // 内訳を直した候補でも学習でき、そのあとも先頭に出る。
             converter.learn(refined, for: reading)
             #expect(
-                converter.candidates(for: reading, leftContext: "").first?.text == "私は学生です")
+                converter.candidates(for: reading, leftContext: "").first?.text == "今日もいい天気です")
         }
 
         var session = InputSession(converter: converter)
-        for character in "watashihagakuseidesu" { _ = session.handle(.character(character)) }
+        for character in "kyoumoiitenkidesu" { _ = session.handle(.character(character)) }
         _ = session.handle(.space)
         _ = session.handle(.forward)
-        #expect(session.markedText == "私は学生です")
-        #expect(session.selectedText == "学生です")
+        #expect(session.markedText == "今日もいい天気です")
+        #expect(session.selectedText == "いい天気です")
         _ = session.handle(.backspace)
         _ = session.handle(.deleteWord)
-        #expect(session.markedText == "私はがくせい")
+        // 辞書では「天気です」が 1 語。
+        #expect(session.markedText == "今日もいい")
+    }
+
+    /// 辞書には「今日もいい天気」が 1 語で載っている。
+    @Test(arguments: [nil, modelURL])
+    func splitsPhrasesRegisteredAsOneWord(model: URL?) throws {
+        let converter = try #require(
+            AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5))
+        func refined(_ reading: String, _ text: String) throws -> ConversionCandidate {
+            let candidate = try #require(
+                converter.candidates(for: reading, leftContext: "").first { $0.text == text })
+            return converter.refiningClauses(of: candidate, for: reading)
+        }
+        let phrase = try refined("きょうもいいてんき", "今日もいい天気")
+        #expect(phrase.clauses.map(\.text) == ["今日も", "いい天気"])
+        #expect(phrase.firstClauseCount == 4)
+        #expect(converter.lastWordCount(of: "きょうもいいてんき") == 5)
+        // 1 語のままであるべきもの。
+        for (reading, text) in [
+            ("たのしい", "楽しい"), ("がっこう", "学校"), ("あたらしい", "新しい"), ("ともだち", "友達"),
+            ("こども", "子供"), ("もうしこみ", "申し込み"),
+        ] {
+            #expect(try refined(reading, text).clauses.isEmpty, "\(text)")
+        }
     }
 }

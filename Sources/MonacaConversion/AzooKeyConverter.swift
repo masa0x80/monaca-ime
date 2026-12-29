@@ -16,6 +16,8 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     private var recent: [(reading: String, results: [Result])] = []
     /// 1 文の中で範囲を移りながら選んだ候補を、まとめて学習できるだけ残す。
     private static let recentLimit = 32
+    /// これより短い読みの単語は、言い回しとはみなさない。
+    private static let minimumPhraseCount = 6
 
     /// 辞書が見つからなければ nil。
     /// - Parameters:
@@ -75,13 +77,14 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     private func request(
-        _ reading: String, leftContext: String, options: ConvertRequestOptions
+        _ reading: String, leftContext: String, options: ConvertRequestOptions,
+        usesModel: Bool = true
     ) -> (composing: ComposingText, candidates: [Candidate]) {
         importUserDictionaryIfChanged()
         var composing = ComposingText()
         composing.insertAtCursorPosition(reading, inputStyle: .direct)
         var options = options
-        if let modelURL {
+        if usesModel, let modelURL {
             options.zenzaiMode = .on(
                 weight: modelURL,
                 inferenceLimit: inferenceLimit,
@@ -98,11 +101,78 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     /// 学習した内容を使わずに、読み全体を変換した候補。
     ///
     /// 学習すると、エンジンは文節をまたいで 1 語として覚えるため、単語や文節の切れ目がなくなる。
-    private func candidatesWithoutLearning(for reading: String) -> [Candidate] {
+    private func candidatesWithoutLearning(
+        for reading: String, usesModel: Bool = true
+    ) -> [Candidate] {
         var options = options
         options.learningType = .nothing
-        return request(reading, leftContext: "", options: options).candidates
+        return request(reading, leftContext: "", options: options, usesModel: usesModel).candidates
             .filter { $0.rubyCount == reading.count && !$0.data.isEmpty }
+    }
+
+    /// 「今日もいい天気」のように、辞書に 1 語で載っている言い回しの切れ目。
+    ///
+    /// 同じ読みのほかの候補から切れ目を借りる。「楽しい」を「楽」と「しい」に分けたりしないよう、
+    /// 表記にも助詞が残っている切れ目だけを使う。
+    /// - Returns: 区切れなければ、全体を 1 つにして返す。
+    private func splitPhrase(_ word: DicdataElement) -> [ConversionCandidate.Clause] {
+        let whole = [ConversionCandidate.Clause(text: word.word, readingCount: word.ruby.count)]
+        guard word.ruby.count >= Self.minimumPhraseCount else { return whole }
+        let reading = word.ruby.applyingTransform(.hiraganaToKatakana, reverse: true) ?? word.ruby
+        let kana = Array(reading)
+        // モデルを使うと候補が絞られ、ほかの区切り方が残らない。
+        for candidate in candidatesWithoutLearning(for: reading, usesModel: false) {
+            var counts: [Int] = []
+            var count = 0
+            var rest = candidate.data[...]
+            while !rest.isEmpty {
+                let clause = Candidate.makePrefixClauseCandidate(data: rest)
+                guard let last = clause.data.last else { break }
+                count += clause.rubyCount
+                rest = rest.dropFirst(clause.data.count)
+                if rest.isEmpty || CIDData.isJoshi(cid: last.rcid) {
+                    counts.append(count)
+                    count = 0
+                }
+            }
+            // 1 文字だけの切れ端ができる区切り方は、まず誤り。
+            guard counts.count > 1, counts.allSatisfy({ $0 > 1 }) else { continue }
+            let clauses = ReadingAlignment(text: word.word, reading: reading)
+                .clauses(readingCounts: counts)
+            var end = 0
+            let keepsParticles = clauses.dropLast().allSatisfy {
+                end += $0.readingCount
+                return $0.text.last == kana[end - 1]
+            }
+            if clauses.count > 1, keepsParticles {
+                return clauses.map { .init(text: $0.text, readingCount: $0.readingCount) }
+            }
+        }
+        return whole
+    }
+
+    /// 言い回しも区切った、文節ごとの内訳。
+    private func clausesSplittingPhrases(of candidate: Candidate) -> [ConversionCandidate.Clause] {
+        var result: [ConversionCandidate.Clause] = []
+        var rest = candidate.data[...]
+        while !rest.isEmpty {
+            let words = Candidate.makePrefixClauseCandidate(data: rest).data
+            guard !words.isEmpty else { return [] }
+            var clause = ConversionCandidate.Clause(text: "", readingCount: 0)
+            for word in words {
+                for (index, part) in splitPhrase(word).enumerated() {
+                    if index > 0 {
+                        result.append(clause)
+                        clause = .init(text: "", readingCount: 0)
+                    }
+                    clause.text += part.text
+                    clause.readingCount += part.readingCount
+                }
+            }
+            result.append(clause)
+            rest = rest.dropFirst(words.count)
+        }
+        return result
     }
 
     /// 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
@@ -159,28 +229,35 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     public func refiningClauses(
         of candidate: ConversionCandidate, for reading: String
     ) -> ConversionCandidate {
-        if let source = source(of: candidate, for: reading),
-            !source.data.contains(where: { $0.metadata.contains(.isLearned) })
-        {
-            return candidate
+        var match = source(of: candidate, for: reading)
+        if match?.data.contains(where: { $0.metadata.contains(.isLearned) }) != false {
+            let analyzed = candidatesWithoutLearning(for: reading)
+            match = analyzed.first { $0.text == candidate.text } ?? analyzed.first
         }
-        let analyzed = candidatesWithoutLearning(for: reading)
-        guard let match = analyzed.first(where: { $0.text == candidate.text }) ?? analyzed.first
-        else { return candidate }
-        var result = candidate
-        result.firstClauseCount = Self.firstClauseCount(of: match) ?? candidate.readingCount
-        result.clauses = Self.clauses(of: match)
-        if match.text != candidate.text {
+        guard let match else { return candidate }
+        var clauses = clausesSplittingPhrases(of: match)
+        if clauses.map(\.text).joined() != candidate.text {
             // 同じ表記がなければ、切れ目だけを借りる。
-            result.clauses = ReadingAlignment(text: candidate.text, reading: reading)
-                .clauses(readingCounts: result.clauses.map(\.readingCount))
+            clauses = ReadingAlignment(text: candidate.text, reading: reading)
+                .clauses(readingCounts: clauses.map(\.readingCount))
                 .map { .init(text: $0.text, readingCount: $0.readingCount) }
+        }
+        var result = candidate
+        if clauses.count > 1, clauses.map(\.readingCount).reduce(0, +) == reading.count {
+            result.clauses = clauses
+            result.firstClauseCount = clauses[0].readingCount
+        } else {
+            result.clauses = []
+            result.firstClauseCount = Self.firstClauseCount(of: match) ?? candidate.readingCount
         }
         return result
     }
 
     public func lastWordCount(of reading: String) -> Int {
-        candidatesWithoutLearning(for: reading).first?.data.last?.ruby.count ?? reading.count
+        guard let last = candidatesWithoutLearning(for: reading).first?.data.last else {
+            return reading.count
+        }
+        return splitPhrase(last).last?.readingCount ?? last.ruby.count
     }
 
     /// 最近の変換結果から、エンジン側の候補を探す。
