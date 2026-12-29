@@ -9,6 +9,8 @@ public enum InputKey: Equatable, Sendable {
     /// カーソルの直前の単語を消す。
     case deleteWord
     case escape
+    /// 予測候補を選び始める。選択中は次の予測候補に移る。
+    case tab
     case up
     case down
     /// 変換範囲を伸ばす、縮める。
@@ -24,7 +26,7 @@ public enum InputKey: Equatable, Sendable {
     case convert(CharacterForm)
     /// Command、Control、Option を伴うキー。
     case shortcut
-    /// 左右の矢印や Tab など、そのほかのキー。
+    /// 左右の矢印など、そのほかのキー。
     case other
 }
 
@@ -50,13 +52,17 @@ public struct EditedReading: Equatable, Sendable {
 ///
 /// 未確定文字は「前の範囲、操作中の範囲、後ろの範囲」の順に並ぶ。
 /// 操作中の範囲は、selection があれば候補選択中、なければ入力中。
+/// 入力中は predictions に予測候補があり、その中から選んでいることもある。
 public struct InputSession {
     private let converter: any KanaKanjiConverting
     private var before: [Segment] = []
     private var composer = RomajiComposer()
     private var selection: CandidateSelection?
     private var live = LiveConversion()
+    private var predictions = PredictionList()
     private var after: [Segment] = []
+    /// 入力中に予測候補を出すか。
+    public var usesPrediction = true
 
     public init(converter: any KanaKanjiConverting) {
         self.converter = converter
@@ -66,19 +72,20 @@ public struct InputSession {
     public var markedText: String { before.text + currentText + after.text }
     /// markedText のうち、操作中の範囲より前にある部分。
     public var leadingText: String { before.text }
-    /// 選択中の候補。markedText の中で leadingText の直後にある。
-    public var selectedText: String? { selection?.selected.text }
+    /// 選択中の候補か予測候補。markedText の中で leadingText の直後にある。
+    public var selectedText: String? { selection?.selected.text ?? predictions.selected?.text }
     /// 選択中の候補か、入力中の読み。markedText の中で leadingText の直後にある。
     public var activeText: String { selectedText ?? currentText }
     /// markedText のうち、カーソルより前にある部分。
     public var textBeforeCursor: String {
-        guard selection == nil else { return markedText }
+        guard selectedText == nil else { return markedText }
         // ライブ変換を表示している間、カーソルは必ず末尾にある。
         return before.text
             + (composer.isCursorAtEnd ? currentText : composer.textBeforeCursor)
     }
     public var candidatePage: CandidatePage? {
-        selection.flatMap { $0.isDirect ? nil : $0.page }
+        guard let selection else { return predictions.page }
+        return selection.isDirect ? nil : selection.page
     }
 
     /// カーソルが未確定文字の途中にあるときの、編集中の読み。
@@ -93,12 +100,41 @@ public struct InputSession {
 
     private var hasSurroundings: Bool { !before.isEmpty || !after.isEmpty }
     private var currentText: String {
-        selection.map { $0.selected.text + $0.rest } ?? live.apply(to: composer.displayText)
+        selection.map { $0.selected.text + $0.rest } ?? predictions.selected?.text
+            ?? live.apply(to: composer.displayText)
     }
 
     /// ライブ変換で、まだ変換していない読みがあるか。
     public var needsLiveConversion: Bool {
-        selection == nil && live.needsUpdate(for: composer.kana)
+        selectedText == nil && live.needsUpdate(for: composer.kana)
+    }
+
+    /// 今の読みに対する予測候補を、まだ求めていないか。
+    public var needsPredictions: Bool {
+        canPredict && !predictions.isSelecting && predictions.reading != composer.kana
+    }
+
+    /// 続きを補えるのは、未確定文字の末尾に入力しているときだけ。
+    private var canPredict: Bool {
+        usesPrediction && selection == nil && after.isEmpty && composer.isCursorAtEnd
+            && composer.kana.count >= PredictionList.minimumReadingCount
+    }
+
+    /// 予測候補を求め、candidatePage に反映する。ライブ変換と同じく、打鍵の合間に呼んでもらう。
+    public mutating func updatePredictions() {
+        guard needsPredictions else { return }
+        let reading = composer.kana
+        predictions = PredictionList(converter.predictions(for: reading), for: reading)
+    }
+
+    /// 読みが変わったあと、合わなくなった予測候補を片付ける。
+    private mutating func discardStalePredictions() {
+        guard !predictions.isSelecting else { return }
+        if canPredict {
+            predictions.narrow(to: composer.kana)
+        } else {
+            predictions = PredictionList()
+        }
     }
 
     /// 入力中の読みを変換し、markedText に反映する。末尾のローマ字は変換しない。
@@ -116,7 +152,9 @@ public struct InputSession {
     public mutating func handle(
         _ key: InputKey, leftContext: () -> String = { "" }
     ) -> InputResponse {
+        defer { discardStalePredictions() }
         if selection != nil { return handleWhileSelecting(key, leftContext: leftContext) }
+        if predictions.isSelecting { return handleWhilePredicting(key, leftContext: leftContext) }
 
         if case .character(let character) = key, isComposing || Self.startsComposition(character) {
             composer.append(character)
@@ -163,8 +201,42 @@ public struct InputSession {
         case .shortcut:
             // 入力中の文字を失わないよう確定してから、ショートカットをアプリに渡す。
             return InputResponse(consumed: false, commit: commitChosen())
-        case .up, .down, .expand, .shrink, .forward, .backward, .moveToStart, .other, .character:
+        case .tab, .down:
+            // 打ってすぐに押しても、今の読みに合う候補から選べるようにする。
+            updatePredictions()
+            predictions.move(by: 1)
+        case .up, .expand, .shrink, .forward, .backward, .moveToStart, .other, .character:
             // 未確定文字を壊さないよう受け止める。
+            break
+        }
+        return InputResponse(consumed: true)
+    }
+
+    private mutating func handleWhilePredicting(
+        _ key: InputKey, leftContext: () -> String
+    ) -> InputResponse {
+        switch key {
+        case .tab, .space, .down:
+            predictions.move(by: 1)
+        case .up:
+            predictions.move(by: -1)
+        case .enter:
+            return InputResponse(consumed: true, commit: commitChosen())
+        case .backspace, .escape:
+            // 打った読みは残してあるので、続きを打てる。
+            predictions.deselect()
+        case .shortcut, .moveToStart, .moveToEnd:
+            return InputResponse(consumed: false, commit: commitChosen())
+        case .character(let character):
+            if let row = CandidatePage.selectionKeys.firstIndex(of: character) {
+                guard predictions.select(row: row) else { break }
+                return InputResponse(consumed: true, commit: commitChosen())
+            }
+            let text = commitChosen()
+            return InputResponse(
+                consumed: handle(key, leftContext: leftContext).consumed, commit: text)
+        case .deleteForward, .deleteWord, .expand, .shrink, .forward, .backward, .convert, .other:
+            // 補った部分には打鍵がないので、範囲や文字種は変えられない。
             break
         }
         return InputResponse(consumed: true)
@@ -216,7 +288,7 @@ public struct InputSession {
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
             let text = commitChosen()
             return InputResponse(consumed: handle(key).consumed, commit: text)
-        case .deleteForward, .deleteWord, .other:
+        case .tab, .deleteForward, .deleteWord, .other:
             // 確定してからアプリに渡すと、確定したばかりの文字が消えてしまうことがある。
             break
         }
@@ -228,7 +300,7 @@ public struct InputSession {
     public mutating func commit() -> String? {
         guard isComposing else { return nil }
         let text =
-            selection == nil
+            selectedText == nil
             ? before.text + live.apply(to: composer.committedText) + after.text : markedText
         clear()
         // 範囲をすべて消したあとなど、確定する文字がないこともある。
@@ -240,12 +312,14 @@ public struct InputSession {
         composer = RomajiComposer()
         selection = nil
         live = LiveConversion()
+        predictions = PredictionList()
         after = []
     }
 
     /// 選んだ候補を学習しながら、表示どおりにすべて確定する。
     private mutating func commitChosen() -> String? {
         learn(before + (selection.map { [$0.headSegment] } ?? []) + after)
+        if let prediction = predictions.selected { converter.learn(prediction) }
         return commit()
     }
 

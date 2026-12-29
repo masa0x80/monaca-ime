@@ -24,7 +24,7 @@ private func session(typing input: String) -> InputSession {
 
 @Test(arguments: [
     InputKey.space, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
-    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .up, .down, .other, .character("1"), .character("A"),
+    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())

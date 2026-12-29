@@ -128,7 +128,8 @@ public struct CandidatePage: Equatable, Sendable {
     public static let selectionKeys = Array("fjdksla;gh")
 
     public var texts: [String]
-    public var selectedRow: Int
+    /// 予測候補を見せているだけで、まだ選び始めていなければ nil。
+    public var selectedRow: Int?
     public var pageNumber: Int
     public var pageCount: Int
 }

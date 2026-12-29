@@ -45,16 +45,22 @@ public protocol KanaKanjiConverting {
     /// 確定した候補を覚える。最近の candidates(for:leftContext:) が返した候補だけが対象。
     /// - Parameter reading: 候補が変換した部分の読み。
     func learn(_ candidate: ConversionCandidate, for reading: String)
+    /// 読みに続きを補った候補を、よい順に返す。打鍵の合間に呼ぶので、速く返す。
+    func predictions(for reading: String) -> [Prediction]
+    /// 確定した予測候補を覚える。
+    func learn(_ prediction: Prediction)
     /// 覚えた内容をすべて消す。
     func resetLearning()
 }
 
-/// 学習も単語の解析もしない変換器のための既定の実装。
+/// 学習も予測も単語の解析もしない変換器のための既定の実装。
 extension KanaKanjiConverting {
     public func refiningClauses(
         of candidate: ConversionCandidate, for reading: String
     ) -> ConversionCandidate { candidate }
     public func lastWordCount(of reading: String) -> Int { reading.count }
     public func learn(_ candidate: ConversionCandidate, for reading: String) {}
+    public func predictions(for reading: String) -> [Prediction] { [] }
+    public func learn(_ prediction: Prediction) {}
     public func resetLearning() {}
 }
