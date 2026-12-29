@@ -210,6 +210,12 @@ extension InputKey {
         case (.control, _, "b"):
             self = .previousSegment
             return
+        case (.control, _, "a"):
+            self = .moveToStart
+            return
+        case (.control, _, "e"):
+            self = .moveToEnd
+            return
         case (.control, _, "h"):
             self = .backspace
             return

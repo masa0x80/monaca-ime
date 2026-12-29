@@ -13,6 +13,9 @@ public enum InputKey: Equatable, Sendable {
     /// 前後の変換範囲に移る。
     case nextSegment
     case previousSegment
+    /// 読みの先頭、末尾にカーソルを動かす。
+    case moveToStart
+    case moveToEnd
     /// 文字種を直接指定して変換する。
     case convert(CharacterForm)
     /// Command、Control、Option を伴うキー。
@@ -57,7 +60,10 @@ public struct InputSession {
     public var selectedText: String? { selection?.selected.text }
     /// markedText のうち、カーソルより前にある部分。
     public var textBeforeCursor: String {
-        selection == nil ? before.text + currentText : markedText
+        guard selection == nil else { return markedText }
+        // ライブ変換を表示している間、カーソルは必ず末尾にある。
+        return before.text
+            + (composer.isCursorAtEnd ? currentText : composer.textBeforeCursor)
     }
     public var candidatePage: CandidatePage? {
         selection.flatMap { $0.isDirect ? nil : $0.page }
@@ -112,6 +118,12 @@ public struct InputSession {
             moveSegment(by: 1, leftContext: leftContext)
         case .previousSegment where hasSurroundings:
             moveSegment(by: -1, leftContext: leftContext)
+        case .moveToStart:
+            // 変換した表示の中では位置が決まらないので、読みに戻してから動かす。
+            live.suspend()
+            composer.moveCursorToStart()
+        case .moveToEnd:
+            composer.moveCursorToEnd()
         case .enter:
             return InputResponse(consumed: true, commit: commitChosen())
         case .backspace:
@@ -161,7 +173,7 @@ public struct InputSession {
             editSelected()
         case .escape:
             returnToReading()
-        case .shortcut:
+        case .shortcut, .moveToStart, .moveToEnd:
             return InputResponse(consumed: false, commit: commitChosen())
         case .character(let character):
             if let number = character.wholeNumberValue, selection?.isDirect == false {

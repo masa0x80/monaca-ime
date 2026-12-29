@@ -194,3 +194,53 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.selectedText == "ｕｅ")
     #expect(session.candidatePage == nil)
 }
+
+@Test func movesCursorWithinEditedSegment() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.backspace)
+    #expect(session.handle(.moveToStart) == InputResponse(consumed: true))
+    #expect(session.markedText == "【あい】うえ【おか】")
+    #expect(session.textBeforeCursor == "【あい】")
+    // 先頭では消すものがない。前の範囲も変わらない。
+    #expect(session.handle(.backspace) == InputResponse(consumed: true))
+    #expect(session.markedText == "【あい】うえ【おか】")
+    for character in "kik" { _ = session.handle(.character(character)) }
+    #expect(session.markedText == "【あい】きkうえ【おか】")
+    #expect(session.textBeforeCursor == "【あい】きk")
+    _ = session.handle(.backspace)
+    _ = session.handle(.moveToEnd)
+    #expect(session.textBeforeCursor == "【あい】きうえ")
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "【あい】きう【おか】")
+    _ = session.handle(.moveToStart)
+    _ = session.handle(.space)
+    #expect(session.selectedText == "【きう】")
+    #expect(session.handle(.enter).commit == "【あい】【きう】【おか】")
+}
+
+@Test func movingToStartStopsLiveConversion() {
+    var session = InputSession(converter: ClauseConverter())
+    for character in "ain" { _ = session.handle(.character(character)) }
+    session.updateLiveConversion(leftContext: "")
+    #expect(session.markedText == "【あい】n")
+    // 末尾にいるので、何も変わらない。
+    _ = session.handle(.moveToEnd)
+    #expect(session.markedText == "【あい】n")
+    _ = session.handle(.moveToStart)
+    #expect(session.markedText == "あいん")
+    #expect(session.textBeforeCursor.isEmpty)
+    for character in "ka" { _ = session.handle(.character(character)) }
+    #expect(!session.needsLiveConversion)
+    _ = session.handle(.convert(.fullwidthAlphanumeric))
+    #expect(session.markedText == "ｋａａｉｎ")
+    _ = session.handle(.backspace)
+    #expect(session.handle(.enter).commit == "かあいん")
+}
+
+@Test(arguments: [InputKey.moveToStart, .moveToEnd])
+func cursorKeysCommitWhileSelecting(key: InputKey) {
+    var session = converted()
+    #expect(session.handle(key) == InputResponse(consumed: false, commit: "【あい】【うえ】【おか】"))
+    #expect(!session.isComposing)
+}
