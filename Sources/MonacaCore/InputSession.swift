@@ -62,6 +62,8 @@ public struct InputSession {
     public var leadingText: String { before.text }
     /// 選択中の候補。markedText の中で leadingText の直後にある。
     public var selectedText: String? { selection?.selected.text }
+    /// 選択中の候補か、入力中の読み。markedText の中で leadingText の直後にある。
+    public var activeText: String { selectedText ?? currentText }
     /// markedText のうち、カーソルより前にある部分。
     public var textBeforeCursor: String {
         guard selection == nil else { return markedText }

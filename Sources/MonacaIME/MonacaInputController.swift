@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import InputMethodKit
 import MonacaConversion
 import MonacaCore
@@ -136,6 +137,11 @@ final class MonacaInputController: IMKInputController {
             .map(String.init) ?? ""
     }
 
+    /// システム設定のアクセントカラー。別のプロセスに渡すので、具体的な色に直しておく。
+    private static var accentColor: NSColor {
+        NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .controlAccentColor
+    }
+
     private func updateMarkedText(in client: IMKTextInput) {
         let text = session.markedText
         guard !text.isEmpty else {
@@ -150,14 +156,22 @@ final class MonacaInputController: IMKInputController {
         }
         let marked = NSMutableAttributedString(
             string: text,
-            attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue]
+            attributes: [
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .markedClauseSegment: kTSMHiliteConvertedText,
+            ]
         )
-        if let selected = session.selectedText {
-            marked.addAttribute(
-                .underlineStyle, value: NSUnderlineStyle.thick.rawValue,
-                range: NSRange(
-                    location: session.leadingText.utf16.count, length: selected.utf16.count))
-        }
+        let active = NSRange(
+            location: session.leadingText.utf16.count, length: session.activeText.utf16.count)
+        let isSelecting = session.selectedText != nil
+        marked.addAttributes(
+            [
+                .underlineColor: Self.accentColor,
+                .underlineStyle: NSUnderlineStyle.thick.rawValue,
+                // 範囲の区切りをアプリに伝える。
+                .markedClauseSegment:
+                    isSelecting ? kTSMHiliteSelectedConvertedText : kTSMHiliteSelectedRawText,
+            ], range: active)
         client.setMarkedText(
             marked,
             selectionRange: NSRange(location: session.textBeforeCursor.utf16.count, length: 0),

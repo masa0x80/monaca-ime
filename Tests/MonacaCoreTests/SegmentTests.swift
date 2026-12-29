@@ -86,6 +86,8 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.backspace)
     #expect(session.markedText == "【あい】うえ【おか】")
     #expect(session.textBeforeCursor == "【あい】うえ")
+    #expect(session.leadingText == "【あい】")
+    #expect(session.activeText == "うえ")
     #expect(session.candidatePage == nil)
     _ = session.handle(.backspace)
     _ = session.handle(.backspace)
@@ -175,6 +177,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.shrink)
     _ = session.handle(.shrink)
     #expect(session.markedText == "【あい】【う】えおか")
+    #expect(session.activeText == "【う】")
     // まだ変換していない部分に移ると、変換する。
     _ = session.handle(.forward)
     #expect(session.markedText == "【あい】【う】【えお】【か】")
