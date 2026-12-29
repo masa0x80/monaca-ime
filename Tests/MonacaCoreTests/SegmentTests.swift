@@ -349,3 +349,24 @@ func deletionKeysDoNothingWhileSelecting(key: InputKey) {
     _ = session.handle(.convert(.halfwidth))
     #expect(session.markedText == "kyan")
 }
+
+@Test func showsEditedReadingOnlyWhenCursorIsInside() {
+    var session = InputSession(converter: ClauseConverter())
+    for character in "aiu" { _ = session.handle(.character(character)) }
+    #expect(session.editedReading == nil)
+    _ = session.handle(.backward)
+    #expect(session.editedReading == EditedReading(beforeCursor: "あい", afterCursor: "う"))
+    _ = session.handle(.character("k"))
+    #expect(session.editedReading == EditedReading(beforeCursor: "あいk", afterCursor: "う"))
+    _ = session.handle(.moveToEnd)
+    #expect(session.editedReading == nil)
+
+    // 後ろに別の範囲があれば、読みの末尾でも途中になる。
+    session = converted()
+    _ = session.handle(.forward)
+    #expect(session.editedReading == nil)
+    _ = session.handle(.backspace)
+    #expect(session.editedReading == EditedReading(beforeCursor: "うえ", afterCursor: ""))
+    _ = session.handle(.enter)
+    #expect(session.editedReading == nil)
+}

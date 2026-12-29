@@ -181,9 +181,10 @@ final class MonacaInputController: IMKInputController {
 
     private func updateCandidatePanel(in client: IMKTextInput) {
         let page = session.candidatePage
+        let reading = session.editedReading
         var lineRect = NSRect.zero
         var level = NSWindow.Level.popUpMenu
-        if page != nil {
+        if page != nil || reading != nil {
             let index = session.leadingText.utf16.count
             _ = client.attributes(forCharacterIndex: index, lineHeightRectangle: &lineRect)
             if lineRect == .zero, index > 0 {
@@ -195,6 +196,8 @@ final class MonacaInputController: IMKInputController {
         MainActor.assumeIsolated {
             if let page {
                 CandidatePanel.shared.show(page, near: lineRect, level: level)
+            } else if let reading {
+                CandidatePanel.shared.show(reading, near: lineRect, level: level)
             } else {
                 CandidatePanel.shared.hide()
             }

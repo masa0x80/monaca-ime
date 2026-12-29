@@ -40,6 +40,12 @@ public struct InputResponse: Equatable, Sendable {
     }
 }
 
+/// 編集中の読みを、カーソルの前後に分けたもの。
+public struct EditedReading: Equatable, Sendable {
+    public var beforeCursor: String
+    public var afterCursor: String
+}
+
 /// 1 つの入力欄に対する状態遷移。
 ///
 /// 未確定文字は「前の範囲、操作中の範囲、後ろの範囲」の順に並ぶ。
@@ -73,6 +79,16 @@ public struct InputSession {
     }
     public var candidatePage: CandidatePage? {
         selection.flatMap { $0.isDirect ? nil : $0.page }
+    }
+
+    /// カーソルが未確定文字の途中にあるときの、編集中の読み。
+    /// 途中のカーソルを表示しないアプリがあるので、候補ウィンドウで見せる。
+    public var editedReading: EditedReading? {
+        guard selection == nil, !composer.isEmpty,
+            !composer.isCursorAtEnd || !after.isEmpty
+        else { return nil }
+        return EditedReading(
+            beforeCursor: composer.textBeforeCursor, afterCursor: composer.textAfterCursor)
     }
 
     private var hasSurroundings: Bool { !before.isEmpty || !after.isEmpty }

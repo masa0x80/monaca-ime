@@ -47,7 +47,8 @@ final class CandidatePanel {
     func show(_ page: CandidatePage, near lineRect: NSRect, level: NSWindow.Level) {
         rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (row, text) in page.texts.enumerated() {
-            let view = Self.makeRow("\(row + 1)  \(text)", selected: row == page.selectedRow)
+            let view = Self.makeRow(
+                NSAttributedString(string: "\(row + 1)  \(text)"), selected: row == page.selectedRow)
             rows.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -8).isActive = true
         }
@@ -57,6 +58,32 @@ final class CandidatePanel {
             label.textColor = .secondaryLabelColor
             rows.addArrangedSubview(label)
         }
+        place(near: lineRect, level: level)
+    }
+
+    /// 編集中の読みを、カーソルを挟んで 1 行で表示する。
+    func show(_ reading: EditedReading, near lineRect: NSRect, level: NSWindow.Level) {
+        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        // 長い読みでもカーソルが隠れないよう、その周りだけを見せる。
+        let limit = 14
+        let before = reading.beforeCursor
+        let after = reading.afterCursor
+        let text = NSMutableAttributedString(
+            string: (before.count > limit ? "…" : "") + before.suffix(limit))
+        text.append(
+            NSAttributedString(
+                string: "|",
+                attributes: [
+                    .foregroundColor: NSColor.controlAccentColor,
+                    .font: NSFont.systemFont(ofSize: 15, weight: .bold),
+                ]))
+        text.append(
+            NSAttributedString(string: after.prefix(limit) + (after.count > limit ? "…" : "")))
+        rows.addArrangedSubview(Self.makeRow(text, selected: false))
+        place(near: lineRect, level: level)
+    }
+
+    private func place(near lineRect: NSRect, level: NSWindow.Level) {
         rows.layoutSubtreeIfNeeded()
         let size = rows.fittingSize
         panel.level = level
@@ -69,10 +96,21 @@ final class CandidatePanel {
         panel.orderOut(nil)
     }
 
-    private static func makeRow(_ text: String, selected: Bool) -> NSView {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 15)
-        label.textColor = selected ? .alternateSelectedControlTextColor : .labelColor
+    /// - Parameter text: 書体や色を指定していない部分には、標準のものを使う。
+    private static func makeRow(_ text: NSAttributedString, selected: Bool) -> NSView {
+        let styled = NSMutableAttributedString(
+            string: text.string,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 15),
+                .foregroundColor: selected
+                    ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
+            ])
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            styled.addAttributes(attributes, range: range)
+        }
+        // labelWithAttributedString で作ると、折り返したり幅が縮んだりする。
+        let label = NSTextField(labelWithString: "")
+        label.attributedStringValue = styled
         label.lineBreakMode = .byTruncatingTail
         label.translatesAutoresizingMaskIntoConstraints = false
         let row = NSView()

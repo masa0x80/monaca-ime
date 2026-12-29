@@ -22,7 +22,8 @@ public struct RomajiComposer: Equatable, Sendable {
     /// カーソルより前の、かなになった部分。
     var kana: String { String(text.kana.prefix(cursor)) }
     public var isEmpty: Bool { text.isEmpty && pending.isEmpty }
-    public var displayText: String { textBeforeCursor + text.kana.dropFirst(cursor) }
+    public var displayText: String { textBeforeCursor + textAfterCursor }
+    var textAfterCursor: String { String(text.kana.dropFirst(cursor)) }
     public var textBeforeCursor: String { kana + pending }
     var isCursorAtEnd: Bool { cursor == text.kana.count }
     /// 確定するときの文字列。末尾に残った「n」は「ん」とみなす。
