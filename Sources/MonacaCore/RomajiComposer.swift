@@ -80,6 +80,22 @@ public struct RomajiComposer: Equatable, Sendable {
         }
     }
 
+    /// カーソルの直後を消す。カーソルが末尾にあれば何もしない。
+    mutating func deleteForward() {
+        if !trailing.isEmpty { trailing = trailing.split(at: 1).tail }
+    }
+
+    /// カーソルの直前の単語を消す。入力途中のローマ字があれば、それだけを消す。
+    /// - Parameter lastWordCount: 読みの末尾にある単語の文字数を返す。
+    mutating func deleteWordBackward(lastWordCount: (String) -> Int) {
+        if !pending.isEmpty {
+            pending = ""
+        } else if !text.isEmpty {
+            let count = kana.count
+            text = text.split(at: count - min(max(lastWordCount(kana), 1), count)).head
+        }
+    }
+
     /// 「kk」のような子音の連続と「tch」を促音とみなす。
     private static func isSokuon(_ first: Character, before next: Character?) -> Bool {
         guard "bcdfghjklmpqrstvwxyz".contains(first) else { return false }

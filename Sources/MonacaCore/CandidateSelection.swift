@@ -9,7 +9,7 @@ struct CandidateSelection {
     let isDirect: Bool
     /// 区切り直した範囲（先頭からの文字数）。区切り直していなければ nil。
     let resizedCount: Int?
-    let candidates: [ConversionCandidate]
+    private(set) var candidates: [ConversionCandidate]
     private(set) var index = 0
 
     /// - Parameters:
@@ -102,6 +102,11 @@ struct CandidateSelection {
             return selected.firstClauseCount
         }
         return selected.readingCount > 1 ? selected.readingCount - 1 : nil
+    }
+
+    /// 選択中の候補の、文節の内訳を差し替える。
+    mutating func updateSelected(_ candidate: ConversionCandidate) {
+        candidates[index] = candidate
     }
 
     mutating func move(by offset: Int) {

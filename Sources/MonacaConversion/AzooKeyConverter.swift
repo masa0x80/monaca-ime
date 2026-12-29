@@ -51,22 +51,8 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     public func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
-        importUserDictionaryIfChanged()
-        var composing = ComposingText()
-        composing.insertAtCursorPosition(reading, inputStyle: .direct)
-        var options = options
-        if let modelURL {
-            options.zenzaiMode = .on(
-                weight: modelURL,
-                inferenceLimit: inferenceLimit,
-                personalizationMode: nil,
-                versionDependentMode: .v3(
-                    .init(leftSideContext: leftContext.isEmpty ? nil : leftContext))
-            )
-        }
-        // 前回の変換の続きとして扱われないようにする。
-        defer { converter.stopComposition() }
-        var results: [Result] = converter.requestCandidates(composing, options: options).mainResults.map {
+        let (composing, candidates) = request(reading, leftContext: leftContext, options: options)
+        var results: [Result] = candidates.map {
             var rest = composing
             rest.prefixComplete(composingCount: $0.composingCount)
             let candidate = ConversionCandidate(
@@ -86,6 +72,37 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             if recent.count > Self.recentLimit { recent.removeLast() }
         }
         return results.map(\.candidate)
+    }
+
+    private func request(
+        _ reading: String, leftContext: String, options: ConvertRequestOptions
+    ) -> (composing: ComposingText, candidates: [Candidate]) {
+        importUserDictionaryIfChanged()
+        var composing = ComposingText()
+        composing.insertAtCursorPosition(reading, inputStyle: .direct)
+        var options = options
+        if let modelURL {
+            options.zenzaiMode = .on(
+                weight: modelURL,
+                inferenceLimit: inferenceLimit,
+                personalizationMode: nil,
+                versionDependentMode: .v3(
+                    .init(leftSideContext: leftContext.isEmpty ? nil : leftContext))
+            )
+        }
+        // 前回の変換の続きとして扱われないようにする。
+        defer { converter.stopComposition() }
+        return (composing, converter.requestCandidates(composing, options: options).mainResults)
+    }
+
+    /// 学習した内容を使わずに、読み全体を変換した候補。
+    ///
+    /// 学習すると、エンジンは文節をまたいで 1 語として覚えるため、単語や文節の切れ目がなくなる。
+    private func candidatesWithoutLearning(for reading: String) -> [Candidate] {
+        var options = options
+        options.learningType = .nothing
+        return request(reading, leftContext: "", options: options).candidates
+            .filter { $0.rubyCount == reading.count && !$0.data.isEmpty }
     }
 
     /// 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
@@ -139,11 +156,47 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         return result
     }
 
+    public func refiningClauses(
+        of candidate: ConversionCandidate, for reading: String
+    ) -> ConversionCandidate {
+        if let source = source(of: candidate, for: reading),
+            !source.data.contains(where: { $0.metadata.contains(.isLearned) })
+        {
+            return candidate
+        }
+        let analyzed = candidatesWithoutLearning(for: reading)
+        guard let match = analyzed.first(where: { $0.text == candidate.text }) ?? analyzed.first
+        else { return candidate }
+        var result = candidate
+        result.firstClauseCount = Self.firstClauseCount(of: match) ?? candidate.readingCount
+        result.clauses = Self.clauses(of: match)
+        if match.text != candidate.text {
+            // 同じ表記がなければ、切れ目だけを借りる。
+            result.clauses = ReadingAlignment(text: candidate.text, reading: reading)
+                .clauses(readingCounts: result.clauses.map(\.readingCount))
+                .map { .init(text: $0.text, readingCount: $0.readingCount) }
+        }
+        return result
+    }
+
+    public func lastWordCount(of reading: String) -> Int {
+        candidatesWithoutLearning(for: reading).first?.data.last?.ruby.count ?? reading.count
+    }
+
+    /// 最近の変換結果から、エンジン側の候補を探す。
+    private func source(of candidate: ConversionCandidate, for reading: String) -> Candidate? {
+        // 文節の内訳はあとから直すことがあるので、比べない。
+        recent.lazy.filter { $0.reading.hasPrefix(reading) }
+            .compactMap {
+                $0.results.first {
+                    $0.candidate.text == candidate.text
+                        && $0.candidate.readingCount == candidate.readingCount
+                }?.source
+            }.first
+    }
+
     public func learn(_ candidate: ConversionCandidate, for reading: String) {
-        guard history != nil,
-            let source = recent.lazy.filter({ $0.reading.hasPrefix(reading) })
-                .compactMap({ $0.results.first { $0.candidate == candidate }?.source }).first
-        else { return }
+        guard history != nil, let source = source(of: candidate, for: reading) else { return }
         history?.record(candidate.text, for: reading)
         converter.updateLearningData(source)
         // IME はいつ終了させられるかわからないので、その都度保存する。

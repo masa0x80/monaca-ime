@@ -149,4 +149,43 @@ func reportsFirstClause(reading: String, text: String, expected: Int) throws {
             for: "もなか")
         #expect(texts("もなか").prefix(2) == ["最中", "Monaca"])
     }
+
+    /// エンジンは学習した文を 1 語として返すため、文節の切れ目が消える。
+    @Test(arguments: [nil, modelURL])
+    func keepsClausesAfterLearning(model: URL?) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "monaca-clauses-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let converter = try #require(
+            AzooKeyConverter(
+                dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5,
+                learningDirectoryURL: directory))
+        let reading = "わたしはがくせいです"
+        for _ in 0..<2 {
+            let candidate = try #require(
+                converter.candidates(for: reading, leftContext: "")
+                    .first { $0.text == "私は学生です" })
+            let refined = converter.refiningClauses(of: candidate, for: reading)
+            #expect(refined.text == candidate.text)
+            #expect(refined.firstClauseCount == 4)
+            #expect(refined.clauses.map(\.text) == ["私は", "学生です"])
+            #expect(converter.lastWordCount(of: reading) == 2)
+            #expect(converter.lastWordCount(of: "わたしはがくせい") == 4)
+            // 内訳を直した候補でも学習でき、そのあとも先頭に出る。
+            converter.learn(refined, for: reading)
+            #expect(
+                converter.candidates(for: reading, leftContext: "").first?.text == "私は学生です")
+        }
+
+        var session = InputSession(converter: converter)
+        for character in "watashihagakuseidesu" { _ = session.handle(.character(character)) }
+        _ = session.handle(.space)
+        _ = session.handle(.nextSegment)
+        #expect(session.markedText == "私は学生です")
+        #expect(session.selectedText == "学生です")
+        _ = session.handle(.backspace)
+        _ = session.handle(.deleteWord)
+        #expect(session.markedText == "私はがくせい")
+    }
 }

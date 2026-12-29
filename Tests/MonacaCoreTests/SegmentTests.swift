@@ -24,6 +24,8 @@ private final class ClauseConverter: KanaKanjiConverting {
         }
     }
 
+    func lastWordCount(of reading: String) -> Int { 2 }
+
     func learn(_ candidate: ConversionCandidate, for reading: String) {
         learned.append("\(reading)=\(candidate.text)")
     }
@@ -243,4 +245,52 @@ func cursorKeysCommitWhileSelecting(key: InputKey) {
     var session = converted()
     #expect(session.handle(key) == InputResponse(consumed: false, commit: "【あい】【うえ】【おか】"))
     #expect(!session.isComposing)
+}
+
+@Test func deletesForwardAndByWord() {
+    var session = converted()
+    _ = session.handle(.escape)
+    // 末尾では、後ろに消すものがない。
+    _ = session.handle(.deleteForward)
+    #expect(session.markedText == "あいうえおか")
+    _ = session.handle(.character("k"))
+    _ = session.handle(.deleteWord)
+    #expect(session.markedText == "あいうえおか")
+    _ = session.handle(.deleteWord)
+    #expect(session.markedText == "あいうえ")
+    _ = session.handle(.moveToStart)
+    _ = session.handle(.deleteWord)
+    #expect(session.markedText == "あいうえ")
+    _ = session.handle(.deleteForward)
+    #expect(session.markedText == "いうえ")
+    #expect(session.textBeforeCursor.isEmpty)
+    for _ in 0..<3 { _ = session.handle(.deleteForward) }
+    #expect(!session.isComposing)
+}
+
+@Test func deletingWordKeepsOtherSegments() {
+    var session = converted()
+    _ = session.handle(.nextSegment)
+    _ = session.handle(.backspace)
+    _ = session.handle(.deleteWord)
+    #expect(session.markedText == "【あい】【おか】")
+    #expect(session.textBeforeCursor == "【あい】")
+}
+
+@Test(arguments: [InputKey.deleteForward, .deleteWord])
+func deletionKeysDoNothingWhileSelecting(key: InputKey) {
+    var session = converted()
+    #expect(session.handle(key) == InputResponse(consumed: true))
+    #expect(session.selectedText == "【あい】【うえ】【おか】")
+}
+
+@Test func deletingWordReturnsToPreviousLiveResult() {
+    var session = InputSession(converter: ClauseConverter())
+    for character in "aiue" {
+        _ = session.handle(.character(character))
+        session.updateLiveConversion(leftContext: "")
+    }
+    #expect(session.markedText == "【あい】【うえ】")
+    _ = session.handle(.deleteWord)
+    #expect(session.markedText == "【あい】")
 }

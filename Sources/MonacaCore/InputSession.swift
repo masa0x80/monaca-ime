@@ -4,6 +4,10 @@ public enum InputKey: Equatable, Sendable {
     case space
     case enter
     case backspace
+    /// カーソルの直後の 1 文字を消す。
+    case deleteForward
+    /// カーソルの直前の単語を消す。
+    case deleteWord
     case escape
     case up
     case down
@@ -127,7 +131,14 @@ public struct InputSession {
         case .enter:
             return InputResponse(consumed: true, commit: commitChosen())
         case .backspace:
-            deleteBackward()
+            deleteBackward { $0.deleteBackward() }
+        case .deleteWord:
+            deleteBackward { [converter] in
+                $0.deleteWordBackward(lastWordCount: converter.lastWordCount(of:))
+            }
+        case .deleteForward:
+            composer.deleteForward()
+            if composer.isEmpty { live = LiveConversion() }
         case .escape:
             if live.isShown || hasSurroundings { returnToReading() } else { clear() }
         case .shortcut:
@@ -162,6 +173,7 @@ public struct InputSession {
         case .expand:
             expand(leftContext: leftContext)
         case .shrink:
+            refineSelected()
             resize(to: selection?.shrunkCount, leftContext: leftContext)
         case .nextSegment:
             moveSegment(by: 1, leftContext: leftContext)
@@ -183,7 +195,8 @@ public struct InputSession {
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
             let text = commitChosen()
             return InputResponse(consumed: handle(key).consumed, commit: text)
-        case .other:
+        case .deleteForward, .deleteWord, .other:
+            // 確定してからアプリに渡すと、確定したばかりの文字が消えてしまうことがある。
             break
         }
         return InputResponse(consumed: true)
@@ -264,13 +277,13 @@ public struct InputSession {
         live.suspend()
     }
 
-    private mutating func deleteBackward() {
+    private mutating func deleteBackward(_ delete: (inout RomajiComposer) -> Void) {
         if composer.isEmpty {
             // この範囲は消し終えたので、前の範囲を直せるようにする。
             if let previous = before.popLast() { edit(previous.source) }
             return
         }
-        composer.deleteBackward()
+        delete(&composer)
         if composer.isEmpty {
             // 打ち直す文字は、またライブ変換する。
             live = LiveConversion()
@@ -279,8 +292,19 @@ public struct InputSession {
         }
     }
 
+    /// 選択中の候補を文節で区切れるようにする。範囲を区切り直したあとは、文節を使わない。
+    private mutating func refineSelected() {
+        guard let current = selection, !current.isDirect, current.resizedCount == nil else {
+            return
+        }
+        let refined = converter.refiningClauses(
+            of: current.selected, for: current.headSegment.source.kana)
+        selection?.updateSelected(refined)
+    }
+
     /// 前後の範囲に移る。端まで行くと反対側に回る。
     private mutating func moveSegment(by offset: Int, leftContext: () -> String) {
+        refineSelected()
         let current: [Segment]
         if let selection {
             current = selection.segments
