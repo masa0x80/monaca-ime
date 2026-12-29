@@ -24,6 +24,9 @@ private func compose(_ input: String) -> RomajiComposer {
     ("xtu", "っ"),
     ("[zh]", "「←」"),
     ("hon1", "ほん1"),
+    ("(hon)", "（ほん）"),
+    ("k@", "k＠"),
+    ("'n'", "’ん"),
     ("k1", "k1"),
 ])
 func convertsRomaji(input: String, expected: String) {
@@ -46,6 +49,17 @@ func convertsRomaji(input: String, expected: String) {
     #expect(composer.isEmpty)
     composer.deleteBackward()
     #expect(composer.isEmpty)
+}
+
+/// 記号が 1 つでも抜けると、半角のままアプリに渡ってしまう。
+@Test func startsCompositionWithEverySymbol() {
+    let symbols = (0x21...0x7E).map { Character(Unicode.Scalar($0)) }
+        .filter { !$0.isLetter && !$0.isNumber } + ["¥"]
+    #expect(symbols.count == 33)
+    for symbol in symbols {
+        let kana = compose(String(symbol)).committedText
+        #expect(kana.count == 1 && kana != String(symbol), "\(symbol)")
+    }
 }
 
 /// 対応表のキーが別のキーの接頭辞だと、長いほうを入力できなくなる。

@@ -1,8 +1,9 @@
 /// IME が受け取るキー。
 public enum InputKey: Equatable, Sendable {
     case character(Character)
+    /// 未確定文字がなければ、全角スペースを入力する。
     case space
-    /// 候補の選択中は up、そのほかでは space と同じ。
+    /// 候補の選択中は up、入力中は space と同じ。未確定文字がなければ、半角スペースを入力する。
     case shiftSpace
     case enter
     case backspace
@@ -164,6 +165,9 @@ public struct InputSession {
     public mutating func handle(
         _ key: InputKey, leftContext: () -> String = { "" }
     ) -> InputResponse {
+        if !isComposing, key == .space || key == .shiftSpace {
+            return InputResponse(consumed: true, commit: key == .space ? "\u{3000}" : " ")
+        }
         if key == .shiftSpace {
             return handle(selectedText == nil ? .space : .up, leftContext: leftContext)
         }

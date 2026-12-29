@@ -66,6 +66,14 @@ public final class AzooKeyConverter: KanaKanjiConverting {
                 firstClauseCount: Self.firstClauseCount(of: $0), clauses: Self.clauses(of: $0))
             return (candidate, $0)
         }
+        if let first = results.first?.candidate {
+            // エンジンはこの 2 つだけ半角を先に出すので、打ったとおりの全角を優先する。
+            var text = first.text
+            for (narrow, wide) in [("@", "＠"), ("`", "｀")] where reading.contains(wide) {
+                text = text.replacingOccurrences(of: narrow, with: wide)
+            }
+            Self.moveToFront(text, readingCount: first.readingCount, in: &results)
+        }
         // 先頭から、前回選んだ候補、ユーザー辞書の単語、エンジンの順に並べる。
         for word in userDictionaries.flatMap({ $0.words(for: reading) }).reversed() {
             Self.moveToFront(word, readingCount: reading.count, in: &results)

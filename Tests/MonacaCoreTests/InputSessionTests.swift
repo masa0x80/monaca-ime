@@ -23,13 +23,25 @@ private func session(typing input: String) -> InputSession {
 }
 
 @Test(arguments: [
-    InputKey.space, .shiftSpace, .enter, .backspace, .escape, .shortcut, .expand, .shrink,
+    InputKey.enter, .backspace, .escape, .shortcut, .expand, .shrink,
     .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"), .character("A"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
     #expect(session.handle(key) == InputResponse(consumed: false))
     #expect(!session.isComposing)
+}
+
+@Test(arguments: [(InputKey.space, "\u{3000}"), (.shiftSpace, " ")])
+func insertsSpaceWhenIdle(key: InputKey, space: String) {
+    var session = InputSession(converter: StubConverter())
+    #expect(session.handle(key) == InputResponse(consumed: true, commit: space))
+    #expect(!session.isComposing)
+
+    // 確定した直後も、続けて入力できる。
+    _ = session.handle(.character("a"))
+    _ = session.handle(.enter)
+    #expect(session.handle(key) == InputResponse(consumed: true, commit: space))
 }
 
 @Test func shiftSpaceMovesBackOnlyWhileSelecting() {

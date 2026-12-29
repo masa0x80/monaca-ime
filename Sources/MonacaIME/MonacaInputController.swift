@@ -308,8 +308,9 @@ extension InputKey {
         case 126: self = .up
         default:
             if let characters = event.characters, characters.count == 1,
-                let character = characters.first, let ascii = character.asciiValue,
-                (0x21...0x7E).contains(ascii)
+                let character = characters.first,
+                // JIS キーボードの「¥」は ASCII ではない。
+                character == "¥" || character.asciiValue.map((0x21...0x7E).contains) == true
             {
                 self = .character(character)
             } else {
