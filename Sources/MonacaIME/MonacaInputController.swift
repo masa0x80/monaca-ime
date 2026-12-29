@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 @objc(MonacaInputController)
 final class MonacaInputController: IMKInputController {
     private static let noReplacement = NSRange(location: NSNotFound, length: 0)
-    /// 打鍵がこの秒数だけ途切れたら、ライブ変換する。変換は 1 回 40〜60ms かかり、その間は次のキーを待たせる。
-    private static let liveConversionDelay = 0.05
+    /// 打鍵がこの秒数だけ途切れたら、ライブ変換と予測をする。それぞれ 40〜60ms、約 20ms かかり、その間は次のキーを待たせる。
+    private static let typingPauseDelay = 0.05
     private var session = InputSession(converter: Converter.shared)
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -19,7 +19,8 @@ final class MonacaInputController: IMKInputController {
         }
         // 「英数」「かな」は 0x10（Ctrl+P）の文字を持ち、ターミナルでは上矢印相当になるので、アプリに渡さない。
         if event.keyCode == 102 || event.keyCode == 104 { return true }
-        cancelLiveConversion()
+        cancelPendingUpdate()
+        session.usesPrediction = Settings.isPredictionEnabled
         let wasComposing = session.isComposing
         let response = session.handle(InputKey(event)) { Self.leftContext(in: client) }
         if let text = response.commit {
@@ -30,28 +31,41 @@ final class MonacaInputController: IMKInputController {
             updateMarkedText(in: client)
         }
         updateCandidatePanel(in: client)
-        if Settings.isLiveConversionEnabled, session.needsLiveConversion {
-            perform(
-                #selector(updateLiveConversion), with: nil, afterDelay: Self.liveConversionDelay,
-                inModes: [.common])
+        if needsLiveConversion || session.needsPredictions {
+            scheduleUpdate(after: Self.typingPauseDelay)
         }
         return response.consumed
     }
 
-    @objc private func updateLiveConversion() {
-        guard session.needsLiveConversion, let client = client() else { return }
-        session.updateLiveConversion(leftContext: Self.leftContext(in: client))
-        updateMarkedText(in: client)
+    private var needsLiveConversion: Bool {
+        Settings.isLiveConversionEnabled && session.needsLiveConversion
     }
 
-    private func cancelLiveConversion() {
+    private func scheduleUpdate(after delay: TimeInterval) {
+        perform(#selector(updateAfterPause), with: nil, afterDelay: delay, inModes: [.common])
+    }
+
+    @objc private func updateAfterPause() {
+        guard let client = client() else { return }
+        if needsLiveConversion {
+            session.updateLiveConversion(leftContext: Self.leftContext(in: client))
+            updateMarkedText(in: client)
+            // 続けて予測すると待たせる時間が延びるので、間に打たれたキーを先に受け取る。
+            if session.needsPredictions { scheduleUpdate(after: 0) }
+        } else if session.needsPredictions {
+            session.updatePredictions()
+            updateCandidatePanel(in: client)
+        }
+    }
+
+    private func cancelPendingUpdate() {
         NSObject.cancelPreviousPerformRequests(
-            withTarget: self, selector: #selector(updateLiveConversion), object: nil)
+            withTarget: self, selector: #selector(updateAfterPause), object: nil)
     }
 
     /// フォーカス移動やクリックなどで、システムから確定を求められたとき。
     override func commitComposition(_ sender: Any!) {
-        cancelLiveConversion()
+        cancelPendingUpdate()
         guard let text = session.commit() else { return }
         let client = (sender as? IMKTextInput) ?? self.client()
         client?.insertText(text, replacementRange: Self.noReplacement)
@@ -67,11 +81,15 @@ final class MonacaInputController: IMKInputController {
     /// 入力メニューに出す項目。
     override func menu() -> NSMenu! {
         let menu = NSMenu()
-        let live = NSMenuItem(
-            title: "ライブ変換", action: #selector(toggleLiveConversion(_:)), keyEquivalent: "")
-        live.target = self
-        live.state = Settings.isLiveConversionEnabled ? .on : .off
-        menu.addItem(live)
+        for (title, action, isOn) in [
+            ("ライブ変換", #selector(toggleLiveConversion(_:)), Settings.isLiveConversionEnabled),
+            ("予測変換", #selector(togglePrediction(_:)), Settings.isPredictionEnabled),
+        ] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.state = isOn ? .on : .off
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
         for (title, action) in [
             ("ユーザー辞書を開く", #selector(openUserDictionary(_:))),
@@ -87,6 +105,10 @@ final class MonacaInputController: IMKInputController {
 
     @objc private func toggleLiveConversion(_ sender: Any?) {
         Settings.isLiveConversionEnabled.toggle()
+    }
+
+    @objc private func togglePrediction(_ sender: Any?) {
+        Settings.isPredictionEnabled.toggle()
     }
 
     @objc private func openUserDictionary(_ sender: Any?) {
@@ -212,6 +234,9 @@ extension InputKey {
         case (.shift, 124, _), (.control, _, "o"):
             self = .expand
             return
+        case (.shift, 48, _):
+            self = .up
+            return
         case (.shift, 123, _), (.control, _, "i"):
             self = .shrink
             return
@@ -262,6 +287,7 @@ extension InputKey {
         }
         switch event.keyCode {
         case 36, 76: self = .enter
+        case 48: self = .tab
         case 49: self = .space
         case 51: self = .backspace
         case 53: self = .escape

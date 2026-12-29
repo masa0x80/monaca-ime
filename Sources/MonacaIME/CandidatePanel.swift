@@ -55,11 +55,13 @@ final class CandidatePanel {
     ///   - level: 入力先のウィンドウより手前になるレベル。
     func show(_ page: CandidatePage, near lineRect: NSRect, level: NSWindow.Level) {
         rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        // 選び始めるまで、選択キーは入力に使われるので見せない。
+        let keys = page.selectedRow == nil ? [] : CandidatePage.selectionKeys
         for (row, text) in page.texts.enumerated() {
             let selected = row == page.selectedRow
             // 候補より目立たないよう、一段暗くする。幅を揃えるため等幅にする。
             let content = NSMutableAttributedString(
-                string: String(CandidatePage.selectionKeys[row]),
+                string: keys.isEmpty ? " " : String(keys[row]),
                 attributes: [
                     .font: NSFont.monospacedSystemFont(ofSize: 15, weight: .regular),
                     .foregroundColor: selected ? selectedKeyColor : keyColor,
@@ -69,8 +71,16 @@ final class CandidatePanel {
             rows.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: rows.widthAnchor, constant: -8).isActive = true
         }
-        if page.pageCount > 1 {
-            let label = NSTextField(labelWithString: "  \(page.pageNumber) / \(page.pageCount)")
+        let footer: String? =
+            if page.selectedRow == nil {
+                "Tab で選択"
+            } else if page.pageCount > 1 {
+                "\(page.pageNumber) / \(page.pageCount)"
+            } else {
+                nil
+            }
+        if let footer {
+            let label = NSTextField(labelWithString: "  \(footer)")
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
             rows.addArrangedSubview(label)
