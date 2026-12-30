@@ -17,6 +17,7 @@ public struct RomajiComposer: Equatable, Sendable {
     init(text: KanaText) {
         self.text = text
         cursor = text.kana.count
+        resumePending()
     }
 
     /// カーソルより前の、かなになった部分。
@@ -63,10 +64,21 @@ public struct RomajiComposer: Equatable, Sendable {
         text.append(tail)
     }
 
+    /// カーソルの直前に残ったローマ字を入力途中に戻し、続きを打てばかなになるようにする。
+    private mutating func resumePending() {
+        guard pending.isEmpty else { return }
+        var keys = source.trailingLeftover[...]
+        while !keys.isEmpty, !RomajiTable.prefixes.contains(String(keys)) { keys.removeFirst() }
+        guard !keys.isEmpty else { return }
+        removeBeforeCursor(keys.count)
+        pending = String(keys)
+    }
+
     /// カーソルを動かす。端で止まる。入力途中のローマ字は、確定するときと同じように区切る。
     mutating func moveCursor(by offset: Int) {
         flush()
         cursor = min(max(cursor + offset, 0), text.kana.count)
+        resumePending()
     }
 
     mutating func moveCursorToStart() {
@@ -78,6 +90,7 @@ public struct RomajiComposer: Equatable, Sendable {
         guard !isCursorAtEnd else { return }
         flush()
         cursor = text.kana.count
+        resumePending()
     }
 
     public mutating func append(_ character: Character) {
@@ -112,6 +125,7 @@ public struct RomajiComposer: Equatable, Sendable {
         } else {
             pending.removeLast()
         }
+        resumePending()
     }
 
     /// カーソルの直後を消す。カーソルが末尾にあれば何もしない。
@@ -130,6 +144,7 @@ public struct RomajiComposer: Equatable, Sendable {
         } else if cursor > 0 {
             removeBeforeCursor(min(max(lastWordCount(kana), 1), cursor))
         }
+        resumePending()
     }
 
     /// 「kk」のような子音の連続と「tch」を促音とみなす。

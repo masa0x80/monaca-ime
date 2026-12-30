@@ -45,6 +45,17 @@ private func type(_ input: String, into session: inout InputSession) {
     #expect(session.markedText == "【かなか】")
 }
 
+@Test func retypesAfterLeftoverRomaji() {
+    var session = InputSession(converter: RecordingConverter())
+    session.correctsTypos = false
+    type("kyouhakmi", into: &session)
+    #expect(session.markedText == "【きょうはkみ】")
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "【きょうは】k")
+    type("a", into: &session)
+    #expect(session.markedText == "【きょうはか】")
+}
+
 @Test func commitsLiveConversionAsShown() {
     let converter = RecordingConverter()
     var session = InputSession(converter: converter)

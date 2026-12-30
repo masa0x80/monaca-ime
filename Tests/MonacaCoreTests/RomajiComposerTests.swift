@@ -51,6 +51,32 @@ func convertsRomaji(input: String, expected: String) {
     #expect(composer.isEmpty)
 }
 
+@Test func resumesLeftoverRomajiAfterDeleting() {
+    // 2 打鍵目が違っていても、消して打ち直せばかなになる。
+    for (input, deletions, next, expected) in [
+        ("kyouhakmi", 1, "a", "きょうはか"), ("kyouhakm", 1, "a", "きょうはか"),
+        ("kymi", 1, "a", "きゃ"), ("kyouhakmi", 2, "ka", "きょうはか"),
+    ] {
+        var composer = compose(input)
+        for _ in 0..<deletions { composer.deleteBackward() }
+        for character in next { composer.append(character) }
+        #expect(composer.displayText == expected)
+    }
+}
+
+@Test func resumesLeftoverRomajiAtCursor() {
+    var composer = compose("kyouhakmi")
+    composer.moveCursor(by: -1)
+    #expect(composer.displayText == "きょうはkみ")
+    composer.moveCursor(by: -1)
+    #expect(composer.textBeforeCursor == "きょうは")
+    #expect(composer.textAfterCursor == "kみ")
+    composer.moveCursor(by: 1)
+    composer.append("a")
+    #expect(composer.textBeforeCursor == "きょうはか")
+    #expect(composer.textAfterCursor == "み")
+}
+
 /// 記号が 1 つでも抜けると、半角のままアプリに渡ってしまう。
 @Test func startsCompositionWithEverySymbol() {
     let symbols = (0x21...0x7E).map { Character(Unicode.Scalar($0)) }

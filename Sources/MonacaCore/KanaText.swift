@@ -35,6 +35,11 @@ struct KanaText: Equatable, Sendable {
         units += other.units
     }
 
+    /// 末尾に続く、かなにならずに残ったローマ字。
+    var trailingLeftover: String {
+        String(kana.reversed().prefix { ("a"..."z").contains($0) }.reversed())
+    }
+
     /// かなの文字数で前後に分ける。
     ///
     /// 「きゃ」（kya）の途中で分けるときは、打鍵を分けられないので標準的な綴りで補う。
