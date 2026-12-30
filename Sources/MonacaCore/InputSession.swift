@@ -500,6 +500,8 @@ public struct InputSession {
     }
 
     private static func startsComposition(_ character: Character) -> Bool {
+        // 「URL」のような英単語も、確定する前に変換できるようにする。
+        if ("A"..."Z").contains(character) { return true }
         let key = String(character)
         return RomajiTable.entries[key] != nil || RomajiTable.prefixes.contains(key)
     }

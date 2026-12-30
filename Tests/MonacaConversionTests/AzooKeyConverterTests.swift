@@ -304,3 +304,16 @@ func correctsTypos(input: String, expected: String) throws {
         }
     }
 }
+
+/// 大文字の英単語は、ライブ変換で別の表記にならない。
+@Test(arguments: [
+    ("URL", "URL"), ("PDF", "PDF"), ("AI", "AI"), ("IME", "IME"), ("NG", "NG"),
+    ("URLをひらく", "URLを開く"),
+])
+func keepsUppercaseWords(reading: String, expected: String) throws {
+    let converter = try #require(
+        AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
+    let candidates = converter.candidates(for: reading, leftContext: "")
+    #expect(candidates.first?.text == expected, "\(candidates.prefix(8).map(\.text))")
+    #expect(candidates.first?.readingCount == reading.count)
+}

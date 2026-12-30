@@ -24,7 +24,7 @@ private func session(typing input: String) -> InputSession {
 
 @Test(arguments: [
     InputKey.enter, .backspace, .escape, .shortcut, .expand, .shrink,
-    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"), .character("A"),
+    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
@@ -42,6 +42,15 @@ func insertsSpaceWhenIdle(key: InputKey, space: String) {
     _ = session.handle(.character("a"))
     _ = session.handle(.enter)
     #expect(session.handle(key) == InputResponse(consumed: true, commit: space))
+}
+
+@Test func startsCompositionWithUppercase() {
+    var session = session(typing: "URL")
+    #expect(session.markedText == "URL")
+    _ = session.handle(.convert(.fullwidthAlphanumeric))
+    #expect(session.markedText == "ＵＲＬ")
+    _ = session.handle(.escape)
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "URL"))
 }
 
 @Test func shiftSpaceMovesBackOnlyWhileSelecting() {
