@@ -285,35 +285,35 @@ func correctsTypos(input: String, expected: String) throws {
         converter.resetLearning()
         #expect(converter.predictions(for: "きょう").first != phrase)
     }
-}
 
-/// 記号は、打ったとおりの全角のまま変換結果に残る。
-@Test func keepsFullwidthSymbols() throws {
-    let converter = try #require(
-        AzooKeyConverter(
-            dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
-    for symbol in "＠＃＄％＾＆＊（）｛｝＜＞＿＝＋｜＼￥；：”’｀" {
-        for (reading, expected) in [
-            ("\(symbol)", "\(symbol)"),
-            ("\(symbol)きょうもいいてんき", "\(symbol)今日もいい天気"),
-            ("きょうもいいてんき\(symbol)", "今日もいい天気\(symbol)"),
-        ] {
-            let candidates = converter.candidates(for: reading, leftContext: "")
-            #expect(candidates.first?.text == expected, "\(candidates.prefix(4).map(\.text))")
-            #expect(candidates.first?.readingCount == reading.count)
+    /// 記号は、打ったとおりの全角のまま変換結果に残る。
+    @Test func keepsFullwidthSymbols() throws {
+        let converter = try #require(
+            AzooKeyConverter(
+                dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
+        for symbol in "＠＃＄％＾＆＊（）｛｝＜＞＿＝＋｜＼￥；：”’｀" {
+            for (reading, expected) in [
+                ("\(symbol)", "\(symbol)"),
+                ("\(symbol)きょうもいいてんき", "\(symbol)今日もいい天気"),
+                ("きょうもいいてんき\(symbol)", "今日もいい天気\(symbol)"),
+            ] {
+                let candidates = converter.candidates(for: reading, leftContext: "")
+                #expect(candidates.first?.text == expected, "\(candidates.prefix(4).map(\.text))")
+                #expect(candidates.first?.readingCount == reading.count)
+            }
         }
     }
-}
 
-/// 大文字の英単語は、ライブ変換で別の表記にならない。
-@Test(arguments: [
-    ("URL", "URL"), ("PDF", "PDF"), ("AI", "AI"), ("IME", "IME"), ("NG", "NG"),
-    ("URLをひらく", "URLを開く"),
-])
-func keepsUppercaseWords(reading: String, expected: String) throws {
-    let converter = try #require(
-        AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
-    let candidates = converter.candidates(for: reading, leftContext: "")
-    #expect(candidates.first?.text == expected, "\(candidates.prefix(8).map(\.text))")
-    #expect(candidates.first?.readingCount == reading.count)
+    /// 大文字の英単語は、ライブ変換で別の表記にならない。
+    @Test(arguments: [
+        ("URL", "URL"), ("PDF", "PDF"), ("AI", "AI"), ("IME", "IME"), ("NG", "NG"),
+        ("URLをひらく", "URLを開く"),
+    ])
+    func keepsUppercaseWords(reading: String, expected: String) throws {
+        let converter = try #require(
+            AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: modelURL, inferenceLimit: 5))
+        let candidates = converter.candidates(for: reading, leftContext: "")
+        #expect(candidates.first?.text == expected, "\(candidates.prefix(8).map(\.text))")
+        #expect(candidates.first?.readingCount == reading.count)
+    }
 }
