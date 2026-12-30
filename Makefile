@@ -10,7 +10,7 @@ MODEL       := Models/zenz-v3.2-small-Q5_K_M.gguf
 MODEL_URL   := https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf/resolve/ef3e66e3665fe6a19598e6578e9b88a994b647fd/ggml-model-Q5_K_M.gguf
 MODEL_SHA   := 29c223d4c23327b80fd13ebb5ab2555057a46317997d5da391584ffbef0db673
 
-.PHONY: build test install uninstall clean
+.PHONY: build test install run uninstall clean
 
 build: $(MODEL)
 	swift build -c release --product MonacaIME $(SWIFT_FLAGS)
@@ -48,6 +48,10 @@ install: build
 	-pkill -x MonacaIME
 	"$(INSTALLED)/Contents/MacOS/MonacaIME" --enable-input-source
 	open "$(INSTALLED)"
+
+# 入力メニューは前の内容を表示し続けることがあるので、起動し直させる。
+run: install
+	-killall TextInputMenuAgent
 
 uninstall:
 	-pkill -x MonacaIME

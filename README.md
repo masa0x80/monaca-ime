@@ -12,6 +12,7 @@
 ```sh
 make test       # テスト
 make install    # （初回は約 74MB のモデルを取得し）ビルドして ~/Library/Input Methods に入れる
+make run        # make install のあと、入力メニューも起動し直す
 make uninstall  # 取り除く
 ```
 
