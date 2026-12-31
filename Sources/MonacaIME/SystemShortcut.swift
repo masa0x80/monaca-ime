@@ -6,8 +6,6 @@ import Carbon
 /// システムのショートカットはキーが IME に届く前に処理されるので、止めておかないと変換に使えない。
 /// 公開された API がないため、非公開の関数を使う。見つからなければ何もしない。
 enum SystemShortcut {
-    /// 「前の入力ソースを選択」と「入力メニューの次のソースを選択」。
-    private static let candidates: [Int32] = [60, 61]
     /// 止めたまま終了しても次の起動で戻せるよう、止めているものを記録する。
     private static let suspendedKey = "SuspendedSystemShortcuts"
 
@@ -30,7 +28,8 @@ enum SystemShortcut {
         guard suspends != isSuspended else { return }
         isSuspended = suspends
         guard suspends else { return restore() }
-        let targets = candidates.filter { isEnabled?($0) == true && usesControlSpace($0) }
+        // 入力を始めるたびに読むので、設定ファイルの変更は次の入力から反映される。
+        let targets = Settings.configuration.suspendedShortcuts.filter { isEnabled?($0) == true && usesControlSpace($0) }
         guard !targets.isEmpty else { return }
         UserDefaults.standard.set(targets.map(Int.init), forKey: suspendedKey)
         for target in targets { _ = setEnabled?(target, false) }

@@ -6,11 +6,15 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         // 1.0 までは互換性が崩れることがあるため、バージョンを固定する。
-        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", exact: "0.11.2", traits: ["Zenzai"])
+        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", exact: "0.11.2", traits: ["Zenzai"]),
+        .package(url: "https://github.com/dduan/TOMLDecoder", exact: "0.4.5"),
     ],
     targets: [
         // 入力ロジック。AppKit にも変換エンジンにも依存させず、単体でテストできるようにする。
-        .target(name: "MonacaCore"),
+        .target(
+            name: "MonacaCore",
+            dependencies: [.product(name: "TOMLDecoder", package: "TOMLDecoder")]
+        ),
         // 変換エンジンとの接続。エンジンを差し替えるときはここだけを変える。
         .target(
             name: "MonacaConversion",

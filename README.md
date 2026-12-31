@@ -55,6 +55,15 @@ make uninstall  # 取り除く
 
 macOS の入力ソースの切り替えに Ctrl + Space を割り当てていても、未確定文字がある間だけはその切り替えを止めて変換に使う。確定するか取り消すと元に戻る。非公開の API を使うため、macOS の更新で働かなくなることがある。
 
+止めるショートカットは、`~/.config/monaca-ime/config.toml` に macOS での番号で指定できる。ファイルがなければ、次の既定値を使う。保存すると、次の入力から反映される。
+
+```toml
+# 60: 前の入力ソースを選択、61: 入力メニューの次のソースを選択
+suspended_shortcuts = [60, 61]
+```
+
+指定した番号のうち、有効で、Ctrl + Space を割り当てているものだけを止める。`[]` にすると何も止めない。書き方に誤りがあれば既定値を使う。
+
 Ctrl + j / k / l / ; は、候補選択中は変換範囲だけに効く。続けて押すと切り替わり、Space を押すと普通の変換に戻る。
 半角カタカナにするには、Ctrl + k、Ctrl + ; の順に押す。直接変換した結果は学習しない。
 
@@ -177,5 +186,6 @@ IME をブレークポイントで止めるとデスクトップごと固まる�
 ビルド時に取得してアプリに同梱するものには、それぞれのライセンスが適用される。
 
 - AzooKeyKanaKanjiConverter: MIT License
+- TOMLDecoder: MIT License
 - azooKey の辞書: Apache License 2.0
 - zenz-v3.2-small: CC BY-SA 4.0

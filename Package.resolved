@@ -1,5 +1,5 @@
 {
-  "originHash" : "df81b2cad3323b3ea5fb824fe4a5e80e7b7ea3b5126839d98ace9629f4e851bb",
+  "originHash" : "1761f5ef49c12c35ff45580c71b64c90a35731eea14cae5724c668b4a87048e0",
   "pins" : [
     {
       "identity" : "azookeykanakanjiconverter",
@@ -62,6 +62,15 @@
       "state" : {
         "revision" : "91acc3cb0e747e0bd4b0e0813d42fb273d10e62f",
         "version" : "0.0.1"
+      }
+    },
+    {
+      "identity" : "tomldecoder",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/dduan/TOMLDecoder",
+      "state" : {
+        "revision" : "a2bbd2796fe3064e107de18cb56031052c4fa899",
+        "version" : "0.4.5"
       }
     }
   ],

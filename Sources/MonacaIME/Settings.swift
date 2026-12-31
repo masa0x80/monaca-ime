@@ -1,6 +1,23 @@
 import Foundation
+import MonacaCore
+import os
 
 enum Settings {
+    private static let configurationURL = URL.homeDirectory
+        .appending(path: ".config/monaca-ime/config.toml", directoryHint: .notDirectory)
+
+    /// 設定ファイルの今の内容。ファイルがないときや読めないときは既定値になる。
+    static var configuration: Configuration {
+        guard let text = try? String(contentsOf: configurationURL, encoding: .utf8) else { return Configuration() }
+        do {
+            return try Configuration(toml: text)
+        } catch {
+            Logger(subsystem: "io.github.masa0x80.inputmethod.Monaca", category: "settings")
+                .error("設定ファイルを読めないため、既定値を使います: \(error)")
+            return Configuration()
+        }
+    }
+
     private static let liveConversionKey = "LiveConversion"
     private static let predictionKey = "Prediction"
     private static let typoCorrectionKey = "TypoCorrection"
