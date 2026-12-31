@@ -100,7 +100,7 @@ func insertsSpaceWhenIdle(key: InputKey, space: String) {
     #expect(!session.isComposing)
 }
 
-@Test(arguments: [InputKey.up, .down, .expand, .shrink, .forward, .backward,
+@Test(arguments: [InputKey.up, .down, .expand, .shrink, .backward,
     .moveToStart, .moveToEnd, .deleteForward, .other])
 func otherKeysKeepComposition(key: InputKey) {
     var session = session(typing: "kana")
@@ -335,4 +335,16 @@ func spaceKeepsComposition(input: String, shown: String) {
     #expect(session.markedText == "まけ ")
     _ = session.handle(.backspace)
     #expect(session.markedText == "まけ")
+}
+
+@Test func forwardAtEndStartsConversion() {
+    var session = session(typing: "kana")
+    // カーソルが途中にあれば、これまでどおり動かす。
+    _ = session.handle(.backward)
+    _ = session.handle(.forward)
+    #expect(session.selectedText == nil)
+    #expect(session.markedText == "かな")
+    #expect(session.handle(.forward) == InputResponse(consumed: true))
+    #expect(session.selectedText == "仮名")
+    #expect(session.candidatePage?.texts == ["仮名", "カナ", "蚊"])
 }

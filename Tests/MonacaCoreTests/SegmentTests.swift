@@ -321,10 +321,11 @@ func deletionKeysDoNothingWhileSelecting(key: InputKey) {
     #expect(session.markedText == "【あい】うえ【おか】")
     _ = session.handle(.backspace)
     #expect(session.markedText == "【あい】え【おか】")
-    for _ in 0..<5 { _ = session.handle(.forward) }
+    _ = session.handle(.forward)
     #expect(session.textBeforeCursor == "【あい】え")
-    // 変換すれば、また範囲を移れる。
-    _ = session.handle(.controlSpace)
+    // 末尾まで動かしたあとは、変換してから次の範囲に移る。
+    _ = session.handle(.forward)
+    #expect(session.selectedText == "【え】")
     _ = session.handle(.forward)
     #expect(session.selectedText == "【おか】")
 }
@@ -333,7 +334,6 @@ func deletionKeysDoNothingWhileSelecting(key: InputKey) {
     var session = InputSession(converter: ClauseConverter())
     for character in "ai" { _ = session.handle(.character(character)) }
     session.updateLiveConversion(leftContext: "")
-    _ = session.handle(.forward)
     #expect(session.markedText == "【あい】")
     _ = session.handle(.backward)
     #expect(session.markedText == "あい")

@@ -22,6 +22,7 @@ public enum InputKey: Equatable, Sendable {
     case expand
     case shrink
     /// 候補選択中は前後の変換範囲に移る。入力中はカーソルを 1 文字動かす。
+    /// カーソルが末尾にあるときの forward は、変換を始める。
     case forward
     case backward
     /// 読みの先頭、末尾にカーソルを動かす。
@@ -190,7 +191,8 @@ public struct InputSession {
         switch key {
         case .space where !composer.isEmpty:
             composer.appendSpace()
-        case .space, .controlSpace:
+        case .space, .controlSpace,
+            .forward where !composer.isEmpty && composer.isCursorAtEnd:
             if composer.isEmpty {
                 // 消して空にした範囲には変換するものがないので、隣に移る。
                 moveSegment(by: after.isEmpty ? -1 : 1, leftContext: leftContext)
