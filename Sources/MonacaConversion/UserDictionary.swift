@@ -62,9 +62,7 @@ public struct UserDictionary {
             let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
             guard columns.count >= 2, !columns[0].isEmpty, !columns[1].isEmpty else { return nil }
-            let reading =
-                columns[0].applyingTransform(.hiraganaToKatakana, reverse: true) ?? columns[0]
-            return Entry(reading: reading, word: columns[1])
+            return Entry(reading: columns[0].hiragana, word: columns[1])
         }
     }
 }

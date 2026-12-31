@@ -76,7 +76,15 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         }
         // 先頭から、前回選んだ候補、ユーザー辞書の単語、エンジンの順に並べる。
         for word in userDictionaries.flatMap({ $0.words(for: reading) }).reversed() {
-            Self.moveToFront(word, readingCount: reading.count, in: &results)
+            let isMoved = Self.moveToFront(word, readingCount: reading.count, in: &results)
+            guard !isMoved else { continue }
+            // 長い読みなどでは、登録した単語をエンジンが返さないことがある。
+            let element = Self.element(word: word, reading: reading)
+            let source = Candidate(
+                text: word, value: element.value(), composingCount: .surfaceCount(reading.count),
+                lastMid: element.mid, data: [element])
+            results.insert(
+                (ConversionCandidate(text: word, readingCount: reading.count), source), at: 0)
         }
         if let chosen = history?[reading] {
             Self.moveToFront(chosen, readingCount: reading.count, in: &results)
@@ -102,13 +110,8 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         options.requireJapanesePrediction = true
         recentPredictions = request(reading, leftContext: "", options: options, usesModel: false)
             .candidates.map {
-                let ruby = $0.data.map(\.ruby).joined()
-                return (
-                    Prediction(
-                        text: $0.text,
-                        reading: ruby.applyingTransform(.hiraganaToKatakana, reverse: true) ?? ruby),
-                    $0
-                )
+                let reading = $0.data.map(\.ruby).joined().hiragana
+                return (Prediction(text: $0.text, reading: reading), $0)
             }
         let chosen = (history?.entries(withPrefix: reading) ?? [])
             .map { Prediction(text: $0.text, reading: $0.reading) }
@@ -188,7 +191,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     private func splitPhrase(_ word: DicdataElement) -> [ConversionCandidate.Clause] {
         let whole = [ConversionCandidate.Clause(text: word.word, readingCount: word.ruby.count)]
         guard word.ruby.count >= Self.minimumPhraseCount else { return whole }
-        let reading = word.ruby.applyingTransform(.hiraganaToKatakana, reverse: true) ?? word.ruby
+        let reading = word.ruby.hiragana
         let kana = Array(reading)
         // モデルを使うと候補が絞られ、ほかの区切り方が残らない。
         for candidate in candidatesWithoutLearning(for: reading, usesModel: false) {
@@ -246,13 +249,25 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     /// 日付のように毎回変わる候補があるので、今の候補にあるときだけ先頭に移す。
+    /// - Returns: 今の候補になければ false。
+    @discardableResult
     private static func moveToFront(
         _ text: String, readingCount: Int, in results: inout [Result]
-    ) {
+    ) -> Bool {
         let index = results.firstIndex {
             $0.candidate.text == text && $0.candidate.readingCount == readingCount
         }
-        if let index { results.insert(results.remove(at: index), at: 0) }
+        guard let index else { return false }
+        results.insert(results.remove(at: index), at: 0)
+        return true
+    }
+
+    /// 辞書に登録した単語を、エンジンの形式にする。
+    private static func element(word: String, reading: String) -> DicdataElement {
+        DicdataElement(
+            word: word,
+            ruby: reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading,
+            cid: CIDData.固有名詞.cid, mid: MIDData.一般.mid, value: -5)
     }
 
     private func importUserDictionaryIfChanged() {
@@ -263,11 +278,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         guard changed else { return }
         converter.importDynamicUserDictionary(
             userDictionaries.flatMap(\.entries).map {
-                DicdataElement(
-                    word: $0.word,
-                    ruby: $0.reading.applyingTransform(.hiraganaToKatakana, reverse: false)
-                        ?? $0.reading,
-                    cid: CIDData.固有名詞.cid, mid: MIDData.一般.mid, value: -5)
+                Self.element(word: $0.word, reading: $0.reading)
             })
     }
 

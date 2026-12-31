@@ -12,6 +12,16 @@ import Testing
         ])
 }
 
+@Test func keepsLongVowelMarksInReadings() {
+    let text = "コントロール\t⌃\nらーめん\t拉麺\nー\t長音\n"
+    #expect(
+        UserDictionary.parse(text) == [
+            .init(reading: "こんとろーる", word: "⌃"),
+            .init(reading: "らーめん", word: "拉麺"),
+            .init(reading: "ー", word: "長音"),
+        ])
+}
+
 @Test func templateHasNoEntries() {
     #expect(UserDictionary.parse(UserDictionary.template).isEmpty)
     #expect(UserDictionary.template.contains("# もなか\tMonaca\n"))

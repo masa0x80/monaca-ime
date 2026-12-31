@@ -175,6 +175,23 @@ func correctsTypos(input: String, expected: String) throws {
         try Data("もなか\tMonaca\nもなか\tモナカ号\n".utf8).write(to: file)
         #expect(texts("もなか").prefix(2) == ["Monaca", "モナカ号"])
         #expect(texts("もなかをつかう").prefix(3).contains("Monacaを使う"))
+        // 読みがカタカナで、「ー」を含んでいてもよい。
+        let keys = [
+            ("コマンド", "⌘"), ("シフト", "⇧"), ("オプション", "⌥"), ("コントロール", "⌃"),
+            ("リターン", "↩"), ("エンター", "⌤"), ("バックスペース", "⌫"), ("デリート", "⌦"),
+            ("エスケープ", "⎋"),
+        ]
+        try Data(keys.map { "\($0)\t\($1)\n" }.joined().utf8).write(to: local)
+        for (reading, symbol) in keys {
+            #expect(texts(reading.hiragana).first == symbol, "\(reading)")
+        }
+        #expect(converter.predictions(for: "こんとろー").contains { $0.text == "⌃" })
+        // エンジンが返さない単語も、選べば学習する。
+        converter.learn(
+            ConversionCandidate(text: "バックスペース", readingCount: 7), for: "ばっくすぺーす")
+        #expect(texts("ばっくすぺーす").prefix(2) == ["バックスペース", "⌫"])
+        converter.learn(ConversionCandidate(text: "⌫", readingCount: 7), for: "ばっくすぺーす")
+        #expect(texts("ばっくすぺーす").first == "⌫")
         // 両方の辞書を使い、先に渡したほうを優先する。
         try Data("もなか\tモナカ号\nあいえむい\tIME\n".utf8).write(to: local)
         #expect(texts("もなか").prefix(2) == ["モナカ号", "Monaca"])
