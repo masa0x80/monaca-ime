@@ -32,6 +32,7 @@ final class MonacaInputController: IMKInputController {
             updateMarkedText(in: client)
         }
         updateCandidatePanel(in: client)
+        SystemShortcut.suspend(session.isComposing)
         if needsLiveConversion || session.needsPredictions {
             scheduleUpdate(after: Self.typingPauseDelay)
         }
@@ -67,6 +68,7 @@ final class MonacaInputController: IMKInputController {
     /// フォーカス移動やクリックなどで、システムから確定を求められたとき。
     override func commitComposition(_ sender: Any!) {
         cancelPendingUpdate()
+        defer { SystemShortcut.suspend(false) }
         guard let text = session.commit() else { return }
         let client = (sender as? IMKTextInput) ?? self.client()
         client?.insertText(text, replacementRange: Self.noReplacement)

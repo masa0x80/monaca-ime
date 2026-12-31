@@ -14,6 +14,8 @@ if CommandLine.arguments.contains("--enable-input-source") {
 }
 
 let application = NSApplication.shared
+// 前回、止めたまま終了していれば戻す。
+SystemShortcut.restore()
 TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
 let server = IMKServer(name: connectionName, bundleIdentifier: bundleIdentifier)
 // 最初の変換が遅くならないよう、辞書を先に読んでおく。
