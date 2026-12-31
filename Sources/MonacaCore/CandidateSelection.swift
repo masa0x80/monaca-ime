@@ -11,6 +11,8 @@ struct CandidateSelection {
     let resizedCount: Int?
     private(set) var candidates: [ConversionCandidate]
     private(set) var index = 0
+    /// 候補を追加したか。追加は 1 度だけでよい。
+    private var isWidened = false
 
     /// - Parameters:
     ///   - resizedCount: 指定すると、ちょうどその範囲を変換した候補だけを使う。
@@ -107,6 +109,27 @@ struct CandidateSelection {
     /// 選択中の候補の、文節の内訳を差し替える。
     mutating func updateSelected(_ candidate: ConversionCandidate) {
         candidates[index] = candidate
+    }
+
+    /// 次に進む前に、候補を追加すべきか。
+    ///
+    /// 読みの一部だけを変換した候補が後ろに何百件も並ぶので、末尾までは待たない。
+    /// 見えている候補が動かないよう、最初のページを見終えたときに追加する。
+    var needsMoreCandidates: Bool {
+        !isDirect && !isWidened && index + 1 == min(Self.pageSize, candidates.count)
+    }
+    /// 変換の対象にしている読み。
+    var targetReading: String { String(reading.prefix(resizedCount ?? reading.count)) }
+
+    /// 選択中の候補のすぐ後ろに、まだない候補を追加する。
+    mutating func widen(with more: [ConversionCandidate]) {
+        isWidened = true
+        let count = targetReading.count
+        var seen = Set(candidates.map(\.text))
+        candidates.insert(
+            contentsOf: more.filter {
+                !$0.text.isEmpty && $0.readingCount == count && seen.insert($0.text).inserted
+            }, at: index + 1)
     }
 
     mutating func move(by offset: Int) {

@@ -33,6 +33,10 @@ public protocol KanaKanjiConverting {
     /// 読みに対する候補を、よい順に返す。
     /// - Parameter leftContext: 読みの直前にある文字列。わからなければ空。
     func candidates(for reading: String, leftContext: String) -> [ConversionCandidate]
+    /// candidates(for:leftContext:) に期待する候補がなかったときのための、読み全体を変換した候補。
+    ///
+    /// 時間がかかることがあるので、必要になってから呼ぶ。すでに返した候補と重なってもよい。
+    func moreCandidates(for reading: String) -> [ConversionCandidate]
     /// 候補の文節の内訳を、正確なものに直して返す。文字列と範囲は変えない。
     ///
     /// 時間がかかることがあるので、文節の内訳を使う直前に呼ぶ。
@@ -59,6 +63,7 @@ public protocol KanaKanjiConverting {
 
 /// 学習も予測も単語の解析もしない変換器のための既定の実装。
 extension KanaKanjiConverting {
+    public func moreCandidates(for reading: String) -> [ConversionCandidate] { [] }
     public func refiningClauses(
         of candidate: ConversionCandidate, for reading: String
     ) -> ConversionCandidate { candidate }

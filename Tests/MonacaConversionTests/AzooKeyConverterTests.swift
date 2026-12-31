@@ -349,3 +349,24 @@ func correctsTypos(input: String, expected: String) throws {
         #expect(candidates.first?.readingCount == reading.count)
     }
 }
+
+@Test func offersMoreCandidatesByReplacingOneClause() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let converter = try #require(
+        AzooKeyConverter(dictionaryURL: dictionaryURL, learningDirectoryURL: directory))
+    let reading = "かんじへんかんこうほ"
+    let texts = converter.candidates(for: reading, leftContext: "").map(\.text)
+    let more = converter.moreCandidates(for: reading)
+    #expect(more.allSatisfy { $0.readingCount == reading.count })
+    let chosen = try #require(more.first { $0.text == "監事返還候補" })
+    #expect(!texts.contains(chosen.text))
+
+    // 一度選べば、次からは広げなくても出る。
+    converter.learn(chosen, for: reading)
+    #expect(converter.candidates(for: reading, leftContext: "").first?.text == chosen.text)
+    // 学習したあとも、文節に分けて広げられる。
+    #expect(converter.moreCandidates(for: reading).contains { $0.text == "完治返還候補" })
+}

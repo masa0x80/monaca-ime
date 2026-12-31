@@ -102,6 +102,51 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         return results.map(\.candidate)
     }
 
+    /// モデルを使わない変換の候補と、第 1 候補の文節を 1 つだけ差し替えた候補を返す。
+    ///
+    /// エンジンは読み全体の候補を 5 件までしか返さないが、直したいのは 1 か所だけのことが多い。
+    public func moreCandidates(for reading: String) -> [ConversionCandidate] {
+        func alternatives(for reading: String) -> [Candidate] {
+            request(reading, leftContext: "", options: options, usesModel: false).candidates
+                .filter { $0.rubyCount == reading.count && !$0.data.isEmpty }
+        }
+        var sources = alternatives(for: reading)
+        let index = recent.firstIndex { $0.reading == reading }
+        let first = index.flatMap { index in
+            recent[index].results.lazy.compactMap(\.source).first {
+                $0.rubyCount == reading.count
+            }
+        }
+        let clauses = Self.clauseData(of: unlearned(first, for: reading))
+        if clauses.count > 1 {
+            let choices = clauses.map {
+                alternatives(for: $0.map(\.ruby).joined().hiragana)
+            }
+            // どの文節の候補も早めに出るよう、順位の高いものから交互に並べる。
+            for rank in 0..<(choices.map(\.count).max() ?? 0) {
+                for (position, choice) in choices.enumerated() where rank < choice.count {
+                    var replaced = clauses
+                    replaced[position] = choice[rank].data
+                    let data = replaced.flatMap { $0 }
+                    sources.append(
+                        Candidate(
+                            text: data.map(\.word).joined(), value: choice[rank].value,
+                            composingCount: .surfaceCount(reading.count),
+                            lastMid: data.last?.mid ?? MIDData.一般.mid, data: data))
+                }
+            }
+        }
+        let results: [Result] = sources.map {
+            let candidate = ConversionCandidate(
+                text: $0.text, readingCount: reading.count,
+                firstClauseCount: Self.firstClauseCount(of: $0), clauses: Self.clauses(of: $0))
+            return (candidate, $0)
+        }
+        // 選ばれたときに学習できるようにする。
+        if let index { recent[index].results += results }
+        return results.map(\.candidate)
+    }
+
     /// 過去に選んだ候補、ユーザー辞書、エンジンの予測の順に並べる。
     ///
     /// 打鍵のたびに求めるので、モデルは使わない。使っても候補はほとんど変わらない。
@@ -181,6 +226,18 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         options.learningType = .nothing
         return request(reading, leftContext: "", options: options, usesModel: usesModel).candidates
             .filter { $0.rubyCount == reading.count && !$0.data.isEmpty }
+    }
+
+    /// 学習した単語を含む候補を、単語や文節の切れ目が残っているものに替える。
+    /// - Parameter text: 探す表記。省略すると、候補の表記を使う。
+    private func unlearned(
+        _ candidate: Candidate?, text: String? = nil, for reading: String
+    ) -> Candidate? {
+        if let candidate, !candidate.data.contains(where: { $0.metadata.contains(.isLearned) }) {
+            return candidate
+        }
+        let analyzed = candidatesWithoutLearning(for: reading)
+        return analyzed.first { $0.text == text ?? candidate?.text } ?? analyzed.first
     }
 
     /// 「今日もいい天気」のように、辞書に 1 語で載っている言い回しの切れ目。
@@ -291,6 +348,19 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         return count.flatMap { $0 > 0 ? $0 : nil }
     }
 
+    /// 候補の単語を、文節ごとに分けたもの。
+    private static func clauseData(of candidate: Candidate?) -> [[DicdataElement]] {
+        var result: [[DicdataElement]] = []
+        var rest = candidate?.data[...] ?? []
+        while !rest.isEmpty {
+            let words = Candidate.makePrefixClauseCandidate(data: rest).data
+            guard !words.isEmpty else { return [] }
+            result.append(words)
+            rest = rest.dropFirst(words.count)
+        }
+        return result
+    }
+
     /// 文節ごとの内訳。1 文節だけのときや、単語の並びと表記が合わない候補では空。
     private static func clauses(of candidate: Candidate) -> [ConversionCandidate.Clause] {
         var result: [ConversionCandidate.Clause] = []
@@ -310,12 +380,10 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     public func refiningClauses(
         of candidate: ConversionCandidate, for reading: String
     ) -> ConversionCandidate {
-        var match = source(of: candidate, for: reading)
-        if match?.data.contains(where: { $0.metadata.contains(.isLearned) }) != false {
-            let analyzed = candidatesWithoutLearning(for: reading)
-            match = analyzed.first { $0.text == candidate.text } ?? analyzed.first
+        let source = source(of: candidate, for: reading)
+        guard let match = unlearned(source, text: candidate.text, for: reading) else {
+            return candidate
         }
-        guard let match else { return candidate }
         var clauses = clausesSplittingPhrases(of: match)
         if clauses.map(\.text).joined() != candidate.text {
             // 同じ表記がなければ、切れ目だけを借りる。

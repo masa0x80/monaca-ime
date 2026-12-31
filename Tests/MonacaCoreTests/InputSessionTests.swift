@@ -348,3 +348,58 @@ func spaceKeepsComposition(input: String, shown: String) {
     #expect(session.selectedText == "仮名")
     #expect(session.candidatePage?.texts == ["仮名", "カナ", "蚊"])
 }
+
+/// 「な」は 12 件、「かな」は全体の候補 1 件と部分的な候補を返す。
+private final class WideningConverter: KanaKanjiConverting {
+    var requests: [String] = []
+
+    func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
+        reading == "な"
+            ? (1...12).map { ConversionCandidate(text: "名\($0)", readingCount: 1) }
+            : [
+                ConversionCandidate(text: "仮名", readingCount: 2),
+                ConversionCandidate(text: "蚊", readingCount: 1),
+            ]
+    }
+
+    func moreCandidates(for reading: String) -> [ConversionCandidate] {
+        requests.append(reading)
+        return ["名1", "菜", "菜", ""].map {
+            ConversionCandidate(text: $0, readingCount: reading.count)
+        }
+    }
+}
+
+@Test func widensCandidatesAfterFirstPage() {
+    let converter = WideningConverter()
+    var session = InputSession(converter: converter)
+    for character in "na" { _ = session.handle(.character(character)) }
+    _ = session.handle(.controlSpace)
+    // 前に戻って末尾に回っただけなら、追加しない。
+    _ = session.handle(.up)
+    #expect(session.selectedText == "名12")
+    _ = session.handle(.space)
+    for _ in 1...9 { _ = session.handle(.space) }
+    #expect(session.selectedText == "名10")
+    #expect(converter.requests.isEmpty)
+    // 重なる候補と空の候補は除いて、次のページの先頭に入れる。
+    _ = session.handle(.down)
+    #expect(session.candidatePage?.texts == ["菜", "名11", "名12"])
+    #expect(session.selectedText == "菜")
+    // 一周しても、追加は 1 度だけ。
+    for _ in 1...13 { _ = session.handle(.space) }
+    #expect(session.selectedText == "菜")
+    #expect(converter.requests == ["な"])
+}
+
+@Test func widensOnlyResizedRange() {
+    let converter = WideningConverter()
+    var session = InputSession(converter: converter)
+    for character in "kana" { _ = session.handle(.character(character)) }
+    _ = session.handle(.controlSpace)
+    _ = session.handle(.shrink)
+    #expect(session.selectedText == "蚊")
+    _ = session.handle(.space)
+    #expect(session.selectedText == "名1")
+    #expect(converter.requests == ["か"])
+}

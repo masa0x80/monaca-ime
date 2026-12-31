@@ -290,6 +290,10 @@ public struct InputSession {
                     current: selection.selected.text)
             }
         case .space, .down:
+            if let current = selection, current.needsMoreCandidates {
+                let more = converter.moreCandidates(for: current.targetReading)
+                selection?.widen(with: more)
+            }
             selection?.move(by: 1)
         case .up:
             selection?.move(by: -1)
