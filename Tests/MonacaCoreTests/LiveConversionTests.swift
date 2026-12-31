@@ -104,7 +104,7 @@ private func type(_ input: String, into session: inout InputSession) {
 func returningFromSelectionShowsReading(key: InputKey) {
     var session = InputSession(converter: RecordingConverter())
     type("kana", into: &session)
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.candidatePage?.texts == ["部分", "【かな】"])
     #expect(!session.needsLiveConversion)
     _ = session.handle(key)
@@ -125,7 +125,7 @@ func returningFromSelectionShowsReading(key: InputKey) {
     let converter = RecordingConverter()
     var session = InputSession(converter: converter)
     type("kana", into: &session)
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.character("t")).commit == "部分な")
     type("ora", into: &session)
     #expect(session.markedText == "【とら】")

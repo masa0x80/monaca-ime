@@ -92,7 +92,7 @@ func correctsTypos(input: String, expected: String) throws {
         _ = session.handle(.character(character))
         session.updateLiveConversion(leftContext: "")
     }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     // 候補から読みに戻すと、直した読みがわかる。
     _ = session.handle(.escape)
     #expect(session.markedText == expected)
@@ -153,6 +153,21 @@ func correctsTypos(input: String, expected: String) throws {
         converter.resetLearning()
         #expect(converter.candidates(for: reading, leftContext: "").first == original)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
+
+    @Test(arguments: [nil, modelURL])
+    func convertsReadingWithSpace(model: URL?) throws {
+        let converter = try #require(
+            AzooKeyConverter(dictionaryURL: dictionaryURL, modelURL: model, inferenceLimit: 5))
+        // 打っている途中は、空白で終わることもある。
+        for (reading, text) in [("きょうも いいてんき", "今日も いい天気"), ("きょうも ", "今日も ")] {
+            let first = try #require(converter.candidates(for: reading, leftContext: "").first)
+            #expect(first.text == text)
+            #expect(first.readingCount == reading.count)
+        }
+        // 単語を消すときに、空白の前まで消さない。
+        #expect(converter.lastWordCount(of: "きょうも ") == 1)
+        #expect(converter.lastWordCount(of: "きょうも てんき") == 3)
     }
 
     @Test(arguments: [nil, modelURL])
@@ -237,7 +252,7 @@ func correctsTypos(input: String, expected: String) throws {
 
         var session = InputSession(converter: converter)
         for character in "kyoumoiitenkidesu" { _ = session.handle(.character(character)) }
-        _ = session.handle(.space)
+        _ = session.handle(.controlSpace)
         _ = session.handle(.forward)
         #expect(session.markedText == "今日もいい天気です")
         #expect(session.selectedText == "いい天気です")

@@ -77,9 +77,9 @@ func choosesPrediction(key: InputKey) {
     #expect(!session.needsPredictions && !session.needsLiveConversion)
     _ = session.handle(.tab)
     #expect(session.markedText == "今日もいい天気")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.markedText == "今日も")
-    _ = session.handle(.shiftSpace)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "今日もいい天気"))
     #expect(converter.learned == [PredictingConverter.all[1]])
     #expect(!session.isComposing && session.candidatePage == nil)
@@ -148,7 +148,7 @@ func returnsToTypingFromPrediction(key: InputKey) {
     #expect(session.needsPredictions)
     // 変換を始めたら、変換候補に切り替わる。
     session.updatePredictions()
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.candidatePage?.texts == ["【きょう】"])
 }
 

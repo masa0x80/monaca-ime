@@ -118,6 +118,12 @@ public struct RomajiComposer: Equatable, Sendable {
         }
     }
 
+    /// 英文の単語の区切りとして、半角の空白を入れる。
+    mutating func appendSpace() {
+        flush()
+        insert(" ", keys: " ")
+    }
+
     /// カーソルの直前を消す。カーソルが先頭にあれば何もしない。
     public mutating func deleteBackward() {
         if pending.isEmpty {

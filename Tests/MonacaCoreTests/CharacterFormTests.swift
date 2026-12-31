@@ -42,7 +42,7 @@ func convertsWholeInput(
 
 @Test func halfwidthAfterNormalConversionIsAlphanumeric() {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.convert(.halfwidth))
     #expect(session.markedText == "kana")
 }
@@ -71,7 +71,7 @@ func convertsWholeInput(
 
 @Test func convertsOnlyResizedRange() {
     var session = session(typing: "kyouha")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.shrink)
     #expect(session.markedText == "きょうは")
     _ = session.handle(.convert(.katakana))

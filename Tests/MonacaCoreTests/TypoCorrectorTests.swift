@@ -54,7 +54,7 @@ func correctsTyposWhileTyping(input: String) {
 @Test func convertsCorrectedReading() {
     let converter = PlausibilityConverter()
     var session = session(typing: "kyoumoiitneki", converter: converter)
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きょうもいいてんき】")
     _ = session.handle(.enter)
     #expect(converter.learned == ["きょうもいいてんき"])
@@ -64,7 +64,7 @@ func correctsTyposWhileTyping(input: String) {
     var session = InputSession(converter: PlausibilityConverter())
     for character in "kyoumoiitneki" { _ = session.handle(.character(character)) }
     #expect(session.markedText == "きょうもいいtねき")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きょうもいいてんき】")
 }
 
@@ -73,7 +73,7 @@ func correctsTyposWhileTyping(input: String) {
     _ = session.handle(.escape)
     #expect(session.markedText == "きょうもいいtねき")
     // 読みに戻したあとは、打ったとおりに変換する。
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きょうもいいtねき】")
 }
 
@@ -86,7 +86,7 @@ func correctsTyposWhileTyping(input: String) {
 @Test func typoCorrectionCanBeTurnedOff() {
     var session = session(typing: "kyoumoiitneki", correctsTypos: false)
     #expect(session.markedText == "【きょうもいいtねき】")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きょうもいいtねき】")
 }
 

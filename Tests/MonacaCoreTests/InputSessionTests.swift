@@ -24,7 +24,8 @@ private func session(typing input: String) -> InputSession {
 
 @Test(arguments: [
     InputKey.enter, .backspace, .escape, .shortcut, .expand, .shrink,
-    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .other, .character("1"),
+    .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .controlSpace, .other,
+    .character("1"),
 ])
 func passesKeysThroughWhenIdle(key: InputKey) {
     var session = InputSession(converter: StubConverter())
@@ -55,7 +56,15 @@ func insertsSpaceWhenIdle(key: InputKey, space: String) {
 
 @Test func shiftSpaceMovesBackOnlyWhileSelecting() {
     var session = session(typing: "na")
+    // 入力中は Space と同じで、変換しない。
     #expect(session.handle(.shiftSpace) == InputResponse(consumed: true))
+    #expect(session.markedText == "な ")
+    _ = session.handle(.backspace)
+    #expect(session.handle(.controlSpace) == InputResponse(consumed: true))
+    #expect(session.selectedText == "名1")
+    _ = session.handle(.controlSpace)
+    #expect(session.selectedText == "名2")
+    _ = session.handle(.shiftSpace)
     #expect(session.selectedText == "名1")
     _ = session.handle(.space)
     #expect(session.selectedText == "名2")
@@ -106,7 +115,7 @@ func otherKeysKeepComposition(key: InputKey) {
 
 @Test func spaceConvertsAndMovesThroughCandidates() {
     var session = session(typing: "kana")
-    #expect(session.handle(.space) == InputResponse(consumed: true))
+    #expect(session.handle(.controlSpace) == InputResponse(consumed: true))
     #expect(session.markedText == "仮名")
     #expect(session.candidatePage?.texts == ["仮名", "カナ", "蚊"])
     _ = session.handle(.space)
@@ -123,7 +132,7 @@ func otherKeysKeepComposition(key: InputKey) {
 
 @Test func partialCommitConvertsRest() {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.character("d")) == InputResponse(consumed: true, commit: "蚊"))
     #expect(session.markedText == "名1")
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "名1"))
@@ -132,7 +141,7 @@ func otherKeysKeepComposition(key: InputKey) {
 
 @Test func selectionKeyChoosesWithinPage() {
     var session = session(typing: "na")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.up)
     #expect(
         session.candidatePage
@@ -144,20 +153,20 @@ func otherKeysKeepComposition(key: InputKey) {
 
 @Test func lastSelectionKeyChoosesTenthCandidate() {
     var session = session(typing: "na")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.character("h")) == InputResponse(consumed: true, commit: "名10"))
 }
 
 @Test func digitCommitsSelectionAndReachesApp() {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.character("2")) == InputResponse(consumed: false, commit: "仮名"))
 }
 
 @Test(arguments: [InputKey.escape, .backspace])
 func cancellingSelectionReturnsToReading(key: InputKey) {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(key) == InputResponse(consumed: true))
     #expect(session.candidatePage == nil)
     #expect(session.markedText == "かな")
@@ -167,7 +176,7 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
 
 @Test func typingCommitsSelectionAndStartsNext() {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.character("n")) == InputResponse(consumed: true, commit: "仮名"))
     #expect(session.markedText == "n")
     #expect(session.candidatePage == nil)
@@ -175,7 +184,7 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
 
 @Test func commitDuringSelectionKeepsRest() {
     var session = session(typing: "kana")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.up)
     #expect(session.commit() == "蚊な")
     #expect(!session.isComposing)
@@ -183,7 +192,7 @@ func cancellingSelectionReturnsToReading(key: InputKey) {
 
 @Test func missingCandidatesFallBackToReading() {
     var session = session(typing: "hon")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.handle(.enter) == InputResponse(consumed: true, commit: "ほん"))
 }
 
@@ -203,7 +212,7 @@ private final class RecordingConverter: KanaKanjiConverting {
     let converter = RecordingConverter()
     var session = InputSession(converter: converter)
     for character in "kana" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space) { "夏の" }
+    _ = session.handle(.controlSpace) { "夏の" }
     _ = session.handle(.enter) { "夏の" }
     #expect(converter.contexts == ["夏の", "夏の蚊"])
 }
@@ -216,7 +225,7 @@ func learnsOnlyWhenCandidateIsChosen(key: InputKey, expected: [String]) {
     let converter = RecordingConverter()
     var session = InputSession(converter: converter)
     _ = session.handle(.character("a"))
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(key)
     #expect(converter.learned == expected)
 }
@@ -227,7 +236,7 @@ func learnsOnlyWhenCandidateIsChosen(key: InputKey, expected: [String]) {
     _ = session.handle(.character("a"))
     _ = session.handle(.enter)
     _ = session.handle(.character("a"))
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.commit() == "蚊")
     #expect(converter.learned.isEmpty)
 }
@@ -252,7 +261,7 @@ private final class BracketConverter: KanaKanjiConverting {
     let converter = BracketConverter()
     var session = InputSession(converter: converter)
     for character in "aiueo" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.markedText == "「あいうえお」")
     // 全体を変換しているので、これ以上は伸びない。
     #expect(session.handle(.expand) == InputResponse(consumed: true))
@@ -276,7 +285,7 @@ private final class BracketConverter: KanaKanjiConverting {
 @Test func resizeStopsAtOneCharacterAndEscapeRestoresReading() {
     var session = InputSession(converter: BracketConverter())
     for character in "aiu" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     for _ in 0..<5 { _ = session.handle(.shrink) }
     #expect(session.markedText == "「あ」いう")
     _ = session.handle(.escape)
@@ -286,10 +295,44 @@ private final class BracketConverter: KanaKanjiConverting {
 @Test func expandsFromPartialCandidate() {
     var session = InputSession(converter: BracketConverter())
     for character in "aiu" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.down)
     #expect(session.markedText == "あいう")
     #expect(session.selectedText == "あ")
     _ = session.handle(.expand)
     #expect(session.markedText == "「あい」う")
+}
+
+@Test(arguments: [
+    ("make run", "まけ るn"),
+    // 候補の選択キーや、「ん」になる前の「n」が続いてもよい。
+    ("git diff", "ぎt ぢっf"), ("run make", "るん まけ"), ("make -j run", "まけ ーj るn"),
+    ("a  b ", "あ  b "),
+])
+func spaceKeepsComposition(input: String, shown: String) {
+    var session = InputSession(converter: BracketConverter())
+    for character in input {
+        let response = session.handle(character == " " ? .space : .character(character))
+        #expect(response == InputResponse(consumed: true))
+    }
+    #expect(session.markedText == shown)
+    #expect(session.candidatePage == nil)
+    _ = session.handle(.convert(.halfwidth))
+    #expect(session.handle(.enter) == InputResponse(consumed: true, commit: input))
+    #expect(!session.isComposing)
+}
+
+@Test func convertsAndDeletesSpaceInComposition() {
+    var session = InputSession(converter: BracketConverter())
+    for character in "make" { _ = session.handle(.character(character)) }
+    _ = session.handle(.space)
+    _ = session.handle(.character("r"))
+    _ = session.handle(.controlSpace)
+    #expect(session.markedText == "「まけ r」")
+    _ = session.handle(.escape)
+    #expect(session.markedText == "まけ r")
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "まけ ")
+    _ = session.handle(.backspace)
+    #expect(session.markedText == "まけ")
 }

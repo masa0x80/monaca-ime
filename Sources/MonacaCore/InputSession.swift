@@ -1,10 +1,12 @@
 /// IME が受け取るキー。
 public enum InputKey: Equatable, Sendable {
     case character(Character)
-    /// 未確定文字がなければ、全角スペースを入力する。
+    /// 入力中は空白を挟み、候補の選択中は次の候補に移る。未確定文字がなければ、全角スペースを入力する。
     case space
     /// 候補の選択中は up、入力中は space と同じ。未確定文字がなければ、半角スペースを入力する。
     case shiftSpace
+    /// 入力中は変換し、候補の選択中は次の候補に移る。
+    case controlSpace
     case enter
     case backspace
     /// カーソルの直後の 1 文字を消す。
@@ -157,7 +159,8 @@ public struct InputSession {
     /// 打ち間違いを直した読み。打ったままの読みは composer に残るので、Esc で戻せる。
     private mutating func correctingTypos(in source: KanaText) -> KanaText {
         // 読みに戻したあとは、打ったとおりに変換したいとみなす。
-        guard correctsTypos, !live.isSuspended else { return source }
+        // 空白を挟んだ入力は「make run」のような英文のことが多く、ローマ字としては直せない。
+        guard correctsTypos, !live.isSuspended, !source.kana.contains(" ") else { return source }
         return corrector.correct(source) { [converter] in converter.plausibility(of: $0) } ?? source
     }
 
@@ -171,6 +174,9 @@ public struct InputSession {
         if key == .shiftSpace {
             return handle(selectedText == nil ? .space : .up, leftContext: leftContext)
         }
+        if key == .controlSpace, selectedText != nil {
+            return handle(.space, leftContext: leftContext)
+        }
         defer { discardStalePredictions() }
         if selection != nil { return handleWhileSelecting(key, leftContext: leftContext) }
         if predictions.isSelecting { return handleWhilePredicting(key, leftContext: leftContext) }
@@ -182,7 +188,9 @@ public struct InputSession {
         guard isComposing else { return InputResponse(consumed: false) }
 
         switch key {
-        case .space:
+        case .space where !composer.isEmpty:
+            composer.appendSpace()
+        case .space, .controlSpace:
             if composer.isEmpty {
                 // 消して空にした範囲には変換するものがないので、隣に移る。
                 moveSegment(by: after.isEmpty ? -1 : 1, leftContext: leftContext)
@@ -257,7 +265,7 @@ public struct InputSession {
             return InputResponse(
                 consumed: handle(key, leftContext: leftContext).consumed, commit: text)
         case .deleteForward, .deleteWord, .expand, .shrink, .forward, .backward, .convert,
-            .shiftSpace, .other:
+            .shiftSpace, .controlSpace, .other:
             // 補った部分には打鍵がないので、範囲や文字種は変えられない。
             break
         }
@@ -310,7 +318,7 @@ public struct InputSession {
             // 続けて打ち始めたら、表示どおりに確定して次の入力に移る。
             let text = commitChosen()
             return InputResponse(consumed: handle(key).consumed, commit: text)
-        case .shiftSpace, .tab, .deleteForward, .deleteWord, .other:
+        case .shiftSpace, .controlSpace, .tab, .deleteForward, .deleteWord, .other:
             // 確定してからアプリに渡すと、確定したばかりの文字が消えてしまうことがある。
             break
         }

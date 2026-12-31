@@ -35,7 +35,7 @@ private final class ClauseConverter: KanaKanjiConverting {
 private func converted(_ converter: ClauseConverter = ClauseConverter()) -> InputSession {
     var session = InputSession(converter: converter)
     for character in "aiueoka" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     return session
 }
 
@@ -55,7 +55,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
 @Test func singleClauseDoesNotMove() {
     var session = InputSession(converter: ClauseConverter())
     for character in "ai" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.down)
     _ = session.handle(.forward)
     #expect(session.selectedText == "〈あい〉")
@@ -98,7 +98,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.markedText == "【あい】きく【おか】")
     session.updateLiveConversion(leftContext: "")
     #expect(session.markedText == "【あい】【きく】【おか】")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.down)
     #expect(session.markedText == "【あい】〈きく〉【おか】")
     #expect(session.handle(.enter).commit == "【あい】〈きく〉【おか】")
@@ -123,7 +123,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     // 先頭まで消したら、それ以上は何も起きない。
     #expect(session.handle(.backspace) == InputResponse(consumed: true))
     #expect(session.markedText == "【おか】")
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【おか】")
 }
 
@@ -139,7 +139,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.character("u"))
     session.updateLiveConversion(leftContext: "")
     _ = session.handle(.backspace)
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.markedText == "【あい】【おか】")
     #expect(session.selectedText == "【おか】")
 }
@@ -147,7 +147,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
 @Test func deletingEverythingEndsComposition() {
     var session = InputSession(converter: ClauseConverter())
     for character in "aiue" { _ = session.handle(.character(character)) }
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.backward)
     for _ in 0..<6 { _ = session.handle(.backspace) }
     #expect(!session.isComposing)
@@ -225,7 +225,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.backspace)
     #expect(session.markedText == "【あい】きう【おか】")
     _ = session.handle(.moveToStart)
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きう】")
     #expect(session.handle(.enter).commit == "【あい】【きう】【おか】")
 }
@@ -324,7 +324,7 @@ func deletionKeysDoNothingWhileSelecting(key: InputKey) {
     for _ in 0..<5 { _ = session.handle(.forward) }
     #expect(session.textBeforeCursor == "【あい】え")
     // 変換すれば、また範囲を移れる。
-    _ = session.handle(.space)
+    _ = session.handle(.controlSpace)
     _ = session.handle(.forward)
     #expect(session.selectedText == "【おか】")
 }
