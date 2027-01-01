@@ -41,7 +41,10 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
 
 @Test func movesBetweenClausesAndWraps() {
     var session = converted()
-    #expect(session.selectedText == "【あい】【うえ】【おか】")
+    // 変換した時点で、最初の文節を選んでいる。
+    #expect(session.markedText == "【あい】【うえ】【おか】")
+    #expect(session.selectedText == "【あい】")
+    #expect(session.candidatePage?.texts == ["【あい】", "〈あい〉"])
     for (leading, selected) in [("【あい】", "【うえ】"), ("【あい】【うえ】", "【おか】"), ("", "【あい】")] {
         #expect(session.handle(.forward) == InputResponse(consumed: true))
         #expect(session.markedText == "【あい】【うえ】【おか】")
@@ -78,7 +81,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
         session.handle(.controlEnter)
             == InputResponse(consumed: true, commit: "【あい】〈うえ〉【おか】"))
     #expect(!session.isComposing)
-    #expect(converter.learned == ["うえ=〈うえ〉", "おか=【おか】"])
+    #expect(converter.learned == ["あい=【あい】", "うえ=〈うえ〉", "おか=【おか】"])
 }
 
 @Test func backspaceEditsOnlySelectedSegment() {
@@ -196,7 +199,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
         session.handle(.controlEnter)
             == InputResponse(consumed: true, commit: "【あい】【う】え【おか】"))
     #expect(!session.isComposing)
-    #expect(converter.learned == ["う=【う】"])
+    #expect(converter.learned == ["あい=【あい】", "う=【う】"])
 
     // 入力中も、キーをアプリに渡さずに確定する。
     _ = session.handle(.character("a"))
@@ -213,14 +216,16 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.selectedText == "【おか】")
     #expect(session.markedText == "【おか】")
     #expect(converter.contexts.last == "左【あい】〈うえ〉")
-    #expect(converter.learned == ["うえ=〈うえ〉"])
+    #expect(converter.learned == ["あい=【あい】", "うえ=〈うえ〉"])
     // 最後の範囲では、すべて確定する。
     #expect(session.handle(.enter).commit == "【おか】")
     #expect(!session.isComposing)
 
-    // 範囲を移っていなければ、全体が 1 つの範囲になっている。
+    // 変換した直後は、最初の文節から順に確定する。
     session = converted()
-    #expect(session.handle(.enter).commit == "【あい】【うえ】【おか】")
+    for text in ["【あい】", "【うえ】", "【おか】"] {
+        #expect(session.handle(.enter).commit == text)
+    }
     #expect(!session.isComposing)
 }
 
@@ -331,7 +336,8 @@ func cursorKeysCommitWhileSelecting(key: InputKey) {
 func deletionKeysDoNothingWhileSelecting(key: InputKey) {
     var session = converted()
     #expect(session.handle(key) == InputResponse(consumed: true))
-    #expect(session.selectedText == "【あい】【うえ】【おか】")
+    #expect(session.markedText == "【あい】【うえ】【おか】")
+    #expect(session.selectedText == "【あい】")
 }
 
 @Test func deletingWordReturnsToPreviousLiveResult() {

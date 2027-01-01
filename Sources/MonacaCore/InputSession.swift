@@ -515,6 +515,11 @@ public struct InputSession {
             source: source,
             candidates: converter.candidates(
                 for: source.kana, leftContext: leftContext() + before.text))
+        // 文全体の候補を選び直すことは少ないので、初めから最初の文節を選べるようにする。
+        refineSelected()
+        guard let current = selection, current.selected.clauses.count > 1 else { return }
+        focus(
+            before.count, of: before + current.segments + after, leftContext: leftContext)
     }
 
     private static func startsComposition(_ character: Character) -> Bool {
