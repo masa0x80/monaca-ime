@@ -8,6 +8,8 @@ public enum InputKey: Equatable, Sendable {
     /// 入力中は変換し、候補の選択中は次の候補に移る。
     case controlSpace
     case enter
+    /// まだ変換していない範囲が残っていても、表示どおりにすべて確定する。
+    case controlEnter
     case backspace
     /// カーソルの直後の 1 文字を消す。
     case deleteForward
@@ -215,7 +217,7 @@ public struct InputSession {
             composer.moveCursor(by: 1)
         case .moveToEnd:
             composer.moveCursorToEnd()
-        case .enter:
+        case .enter, .controlEnter:
             return InputResponse(consumed: true, commit: commitChosen())
         case .backspace:
             deleteBackward { $0.deleteBackward() }
@@ -251,7 +253,7 @@ public struct InputSession {
             predictions.move(by: 1)
         case .up:
             predictions.move(by: -1)
-        case .enter:
+        case .enter, .controlEnter:
             return InputResponse(consumed: true, commit: commitChosen())
         case .backspace, .escape:
             // 打った読みは残してあるので、続きを打てる。
@@ -308,6 +310,8 @@ public struct InputSession {
             moveSegment(by: -1, leftContext: leftContext)
         case .enter:
             return InputResponse(consumed: true, commit: commitSelected(leftContext: leftContext))
+        case .controlEnter:
+            return InputResponse(consumed: true, commit: commitChosen())
         case .backspace:
             editSelected()
         case .escape:

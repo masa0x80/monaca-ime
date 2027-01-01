@@ -248,6 +248,9 @@ extension InputKey {
         case (.shift, 49, _):
             self = .shiftSpace
             return
+        case (.control, 36, _), (.control, 76, _):
+            self = .controlEnter
+            return
         case (.control, 49, _):
             self = .controlSpace
             return

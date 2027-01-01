@@ -184,6 +184,24 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.leadingText == "【あい】【う】")
 }
 
+@Test func controlEnterCommitsEverything() {
+    let converter = ClauseConverter()
+    var session = converted(converter)
+    _ = session.handle(.forward)
+    _ = session.handle(.shrink)
+    #expect(session.markedText == "【あい】【う】え【おか】")
+    // 変換していない「え」が残っていても、続きを変換せずに確定する。
+    #expect(
+        session.handle(.controlEnter)
+            == InputResponse(consumed: true, commit: "【あい】【う】え【おか】"))
+    #expect(!session.isComposing)
+    #expect(converter.learned == ["う=【う】"])
+
+    // 入力中も、キーをアプリに渡さずに確定する。
+    _ = session.handle(.character("a"))
+    #expect(session.handle(.controlEnter) == InputResponse(consumed: true, commit: "あ"))
+}
+
 @Test func enterContinuesOnlyWhenReadingRemains() {
     var session = converted()
     _ = session.handle(.forward)

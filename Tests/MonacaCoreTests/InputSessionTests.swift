@@ -23,7 +23,7 @@ private func session(typing input: String) -> InputSession {
 }
 
 @Test(arguments: [
-    InputKey.enter, .backspace, .escape, .shortcut, .expand, .shrink,
+    InputKey.enter, .controlEnter, .backspace, .escape, .shortcut, .expand, .shrink,
     .forward, .backward, .moveToStart, .moveToEnd, .deleteForward, .deleteWord, .tab, .up, .down, .controlSpace, .other,
     .character("1"),
 ])
