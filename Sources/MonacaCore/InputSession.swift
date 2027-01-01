@@ -7,8 +7,9 @@ public enum InputKey: Equatable, Sendable {
     case shiftSpace
     /// 入力中は変換し、候補の選択中は次の候補に移る。
     case controlSpace
+    /// 候補の選択中は、操作中の範囲までを確定して次の範囲に移る。入力中は、すべて確定する。
     case enter
-    /// まだ変換していない範囲が残っていても、表示どおりにすべて確定する。
+    /// どの範囲を操作していても、表示どおりにすべて確定する。
     case controlEnter
     case backspace
     /// カーソルの直後の 1 文字を消す。
@@ -364,13 +365,12 @@ public struct InputSession {
         return commit()
     }
 
-    /// 操作中の範囲までを確定し、まだ変換していない範囲があれば続けて変換する。
-    /// すべて変換済みなら、最後まで確定する。
+    /// 操作中の範囲までを確定し、次の範囲に移る。まだ変換していなければ変換する。
     private mutating func commitSelected(leftContext: () -> String) -> String? {
         guard let current = selection else { return nil }
         let rest = current.source.split(at: current.selected.readingCount).tail
         let remaining = (rest.isEmpty ? [] : [Segment(reading: rest)]) + after
-        guard remaining.contains(where: { $0.kind == .reading }) else { return commitChosen() }
+        guard !remaining.isEmpty else { return commitChosen() }
         learn(before + [current.headSegment])
         let text = before.text + current.selected.text
         clear()

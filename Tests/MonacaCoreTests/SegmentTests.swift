@@ -75,7 +75,8 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.selectedText == "〈うえ〉")
     #expect(converter.learned.isEmpty)
     #expect(
-        session.handle(.enter) == InputResponse(consumed: true, commit: "【あい】〈うえ〉【おか】"))
+        session.handle(.controlEnter)
+            == InputResponse(consumed: true, commit: "【あい】〈うえ〉【おか】"))
     #expect(!session.isComposing)
     #expect(converter.learned == ["うえ=〈うえ〉", "おか=【おか】"])
 }
@@ -101,7 +102,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.controlSpace)
     _ = session.handle(.down)
     #expect(session.markedText == "【あい】〈きく〉【おか】")
-    #expect(session.handle(.enter).commit == "【あい】〈きく〉【おか】")
+    #expect(session.handle(.controlEnter).commit == "【あい】〈きく〉【おか】")
     #expect(!session.isComposing)
 }
 
@@ -202,14 +203,36 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     #expect(session.handle(.controlEnter) == InputResponse(consumed: true, commit: "あ"))
 }
 
-@Test func enterContinuesOnlyWhenReadingRemains() {
+@Test func enterCommitsUpToSelectedSegment() {
+    let converter = ClauseConverter()
+    var session = converted(converter)
+    _ = session.handle(.forward) { "左" }
+    _ = session.handle(.down)
+    #expect(session.handle(.enter) { "左" }.commit == "【あい】〈うえ〉")
+    // 変換済みの範囲に移っても、表示は変わらない。
+    #expect(session.selectedText == "【おか】")
+    #expect(session.markedText == "【おか】")
+    #expect(converter.contexts.last == "左【あい】〈うえ〉")
+    #expect(converter.learned == ["うえ=〈うえ〉"])
+    // 最後の範囲では、すべて確定する。
+    #expect(session.handle(.enter).commit == "【おか】")
+    #expect(!session.isComposing)
+
+    // 範囲を移っていなければ、全体が 1 つの範囲になっている。
+    session = converted()
+    #expect(session.handle(.enter).commit == "【あい】【うえ】【おか】")
+    #expect(!session.isComposing)
+}
+
+@Test func enterConvertsRemainingReading() {
     var session = converted()
     _ = session.handle(.forward)
     _ = session.handle(.shrink)
     #expect(session.handle(.enter).commit == "【あい】【う】")
     #expect(session.selectedText == "【え】")
     #expect(session.markedText == "【え】【おか】")
-    #expect(session.handle(.enter).commit == "【え】【おか】")
+    #expect(session.handle(.enter).commit == "【え】")
+    #expect(session.handle(.enter).commit == "【おか】")
     #expect(!session.isComposing)
 }
 
@@ -245,7 +268,7 @@ private func converted(_ converter: ClauseConverter = ClauseConverter()) -> Inpu
     _ = session.handle(.moveToStart)
     _ = session.handle(.controlSpace)
     #expect(session.selectedText == "【きう】")
-    #expect(session.handle(.enter).commit == "【あい】【きう】【おか】")
+    #expect(session.handle(.controlEnter).commit == "【あい】【きう】【おか】")
 }
 
 @Test func movingToStartStopsLiveConversion() {
