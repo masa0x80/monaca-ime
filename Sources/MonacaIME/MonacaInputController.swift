@@ -122,6 +122,7 @@ final class MonacaInputController: IMKInputController {
         for (title, action) in [
             ("ユーザー辞書を開く", #selector(openUserDictionary(_:))),
             ("ローカル辞書を開く", #selector(openLocalDictionary(_:))),
+            ("macOSの辞書から読み込む", #selector(reloadSystemDictionary(_:))),
             ("学習をリセット…", #selector(resetLearning(_:))),
         ] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -164,6 +165,18 @@ final class MonacaInputController: IMKInputController {
         }
         NSWorkspace.shared.open(
             [url], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    @objc private func reloadSystemDictionary(_ sender: Any?) {
+        guard !Converter.shared.reloadSystemDictionary() else { return }
+        MainActor.assumeIsolated {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "macOSのユーザ辞書を読み込めませんでした"
+            alert.informativeText = "前に読み込んだ単語は、そのまま使えます。"
+            NSApplication.shared.activate()
+            alert.runModal()
+        }
     }
 
     @objc private func resetLearning(_ sender: Any?) {

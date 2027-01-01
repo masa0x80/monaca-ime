@@ -170,6 +170,36 @@ func correctsTypos(input: String, expected: String) throws {
         #expect(converter.lastWordCount(of: "きょうも てんき") == 3)
     }
 
+    /// macOSの「ユーザ辞書」も使い、同じ読みならユーザー辞書を優先する。
+    @Test func usesSystemDictionary() throws {
+        let fixture = try SystemDictionaryFixture()
+        try fixture.add("もなか", "Monaca")
+        try fixture.add("もなか", "モナカ号")
+        try fixture.add("☻", "(^^)")
+        let file = fixture.directory.appending(path: "dictionary.tsv")
+        try Data("もなか\tモナカ号\n".utf8).write(to: file)
+        let converter = try #require(
+            AzooKeyConverter(
+                dictionaryURL: dictionaryURL, userDictionaryURLs: [file],
+                systemDictionaryURL: fixture.url))
+        func texts(_ reading: String) -> [String] {
+            converter.candidates(for: reading, leftContext: "").map(\.text)
+        }
+        #expect(texts("もなか").prefix(2) == ["モナカ号", "Monaca"])
+        #expect(texts("もなかをつかう").contains { $0.contains("Monaca") })
+        #expect(converter.predictions(for: "もな").contains { $0.text == "Monaca" })
+
+        // あとから足した単語は、読み直すまで使わない。
+        try fixture.add("もなか", "モナカ二号")
+        #expect(!texts("もなか").contains("モナカ二号"))
+        #expect(converter.reloadSystemDictionary())
+        #expect(texts("もなか").prefix(3) == ["モナカ号", "Monaca", "モナカ二号"])
+        // 読めなければ、前の内容を使い続ける。
+        try fixture.execute("ALTER TABLE ZTEXTREPLACEMENTENTRY RENAME TO OTHER;")
+        #expect(!converter.reloadSystemDictionary())
+        #expect(texts("もなか").contains("モナカ二号"))
+    }
+
     @Test(arguments: [nil, modelURL])
     func usesUserDictionary(model: URL?) throws {
         let directory = FileManager.default.temporaryDirectory

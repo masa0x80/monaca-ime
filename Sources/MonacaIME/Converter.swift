@@ -18,7 +18,8 @@ enum Converter {
             let converter = AzooKeyConverter(
                 dictionaryURL: url, modelURL: model, inferenceLimit: 5,
                 learningDirectoryURL: learning,
-                userDictionaryURLs: [localDictionaryURL, userDictionaryURL])
+                userDictionaryURLs: [localDictionaryURL, userDictionaryURL],
+                systemDictionaryURL: systemDictionaryURL)
         {
             return converter
         }
@@ -32,6 +33,10 @@ enum Converter {
     /// この Mac だけで使う辞書。同じ読みなら、ユーザー辞書より優先する。
     static let localDictionaryURL = URL.homeDirectory
         .appending(path: ".local/share/monaca-ime/dictionary.tsv", directoryHint: .notDirectory)
+
+    /// システム設定の「キーボード」で登録する、macOSの「ユーザ辞書」。
+    private static let systemDictionaryURL = URL.libraryDirectory
+        .appending(path: "KeyboardServices/TextReplacements.db", directoryHint: .notDirectory)
 
     /// 入力した言葉が残るので、ほかのユーザーからは読めないようにする。
     private static func learningDirectory() -> URL? {

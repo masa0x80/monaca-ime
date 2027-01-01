@@ -42,7 +42,7 @@ import Testing
     try Data("もなか\tMonaca\nもなか\t最中\n".utf8).write(to: target)
     var reloaded = dictionary.reloadIfChanged()
     #expect(reloaded)
-    #expect(dictionary.words(for: "もなか") == ["Monaca", "最中"])
+    #expect(dictionary.entries.map(\.word) == ["Monaca", "最中"])
     reloaded = dictionary.reloadIfChanged()
     #expect(!reloaded)
     try FileManager.default.removeItem(at: target)

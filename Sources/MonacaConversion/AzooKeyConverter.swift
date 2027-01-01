@@ -11,6 +11,14 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     /// 学習しないなら nil。
     private var history: ChoiceHistory?
     private var userDictionaries: [UserDictionary]
+    private let systemDictionaryURL: URL?
+    private var systemEntries: [UserDictionary.Entry] = []
+    /// 登録された単語を、エンジンに渡し直す必要があるか。
+    private var needsImport = false
+    /// 辞書に登録された単語。優先する順に並ぶ。
+    private var registeredEntries: [UserDictionary.Entry] {
+        userDictionaries.flatMap(\.entries) + systemEntries
+    }
     private typealias Result = (candidate: ConversionCandidate, source: Candidate?)
     /// 最近の変換結果。新しい順に並ぶ。学習にはエンジン側の候補がいる。
     private var recent: [(reading: String, results: [Result])] = []
@@ -29,9 +37,11 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     ///   - inferenceLimit: 1 回の変換で行う推論の上限。大きいほど正確で遅い。
     ///   - learningDirectoryURL: 学習データの保存先。書き込めるディレクトリを渡す。nil なら学習しない。
     ///   - userDictionaryURLs: ユーザー辞書のファイル。先にあるものを優先する。まだなくてもよい。
+    ///   - systemDictionaryURL: macOSの「ユーザ辞書」のデータベース。ここで一度だけ読む。nilなら使わない。
     public init?(
         dictionaryURL: URL, modelURL: URL? = nil, inferenceLimit: Int = 10,
-        learningDirectoryURL: URL? = nil, userDictionaryURLs: [URL] = []
+        learningDirectoryURL: URL? = nil, userDictionaryURLs: [URL] = [],
+        systemDictionaryURL: URL? = nil
     ) {
         let louds = dictionaryURL.appending(path: "louds", directoryHint: .isDirectory)
         guard FileManager.default.fileExists(atPath: louds.path) else { return nil }
@@ -39,6 +49,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         self.inferenceLimit = inferenceLimit
         history = learningDirectoryURL.map(ChoiceHistory.init(directoryURL:))
         userDictionaries = userDictionaryURLs.map(UserDictionary.init(fileURL:))
+        self.systemDictionaryURL = systemDictionaryURL
         converter = KanaKanjiConverter(dictionaryURL: dictionaryURL)
         // 学習しない場合は書き込みが起きないが、API がディレクトリの指定を求める。
         let directory = learningDirectoryURL ?? FileManager.default.temporaryDirectory
@@ -54,6 +65,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             specialCandidateProviders: nil,
             metadata: nil
         )
+        reloadSystemDictionary()
     }
 
     public func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
@@ -75,7 +87,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             Self.moveToFront(text, readingCount: first.readingCount, in: &results)
         }
         // 先頭から、前回選んだ候補、ユーザー辞書の単語、エンジンの順に並べる。
-        for word in userDictionaries.flatMap({ $0.words(for: reading) }).reversed() {
+        for word in registeredEntries.filter({ $0.reading == reading }).map(\.word).reversed() {
             let isMoved = Self.moveToFront(word, readingCount: reading.count, in: &results)
             guard !isMoved else { continue }
             // 長い読みなどでは、登録した単語をエンジンが返さないことがある。
@@ -160,7 +172,7 @@ public final class AzooKeyConverter: KanaKanjiConverting {
             }
         let chosen = (history?.entries(withPrefix: reading) ?? [])
             .map { Prediction(text: $0.text, reading: $0.reading) }
-        let registered = userDictionaries.flatMap(\.entries)
+        let registered = registeredEntries
             .map { Prediction(text: $0.word, reading: $0.reading) }
         // 日付や時刻は、前に選んだときのまま出すと誤りになる。数字を打っていなければ出さない。
         let allowsDigits = reading.contains(where: \.isNumber)
@@ -328,13 +340,13 @@ public final class AzooKeyConverter: KanaKanjiConverting {
     }
 
     private func importUserDictionaryIfChanged() {
-        var changed = false
         for index in userDictionaries.indices where userDictionaries[index].reloadIfChanged() {
-            changed = true
+            needsImport = true
         }
-        guard changed else { return }
+        guard needsImport else { return }
+        needsImport = false
         converter.importDynamicUserDictionary(
-            userDictionaries.flatMap(\.entries).map {
+            registeredEntries.map {
                 Self.element(word: $0.word, reading: $0.reading)
             })
     }
@@ -436,6 +448,16 @@ public final class AzooKeyConverter: KanaKanjiConverting {
         else { return }
         converter.updateLearningData(source)
         converter.commitUpdateLearningData()
+    }
+
+    @discardableResult
+    public func reloadSystemDictionary() -> Bool {
+        guard let systemDictionaryURL else { return true }
+        // 読めなければ、前の内容を使い続ける。
+        guard let entries = SystemDictionary.load(systemDictionaryURL) else { return false }
+        systemEntries = entries
+        needsImport = true
+        return true
     }
 
     public func resetLearning() {

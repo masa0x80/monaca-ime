@@ -51,11 +51,6 @@ public struct UserDictionary {
         return true
     }
 
-    /// 読みが完全に一致する単語を、ファイルに書かれた順に返す。
-    func words(for reading: String) -> [String] {
-        entries.filter { $0.reading == reading }.map(\.word)
-    }
-
     static func parse(_ text: String) -> [Entry] {
         text.split(whereSeparator: \.isNewline).compactMap { line in
             guard !line.hasPrefix("#") else { return nil }

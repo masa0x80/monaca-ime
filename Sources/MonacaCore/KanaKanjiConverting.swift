@@ -59,6 +59,9 @@ public protocol KanaKanjiConverting {
     func learn(_ prediction: Prediction)
     /// 覚えた内容をすべて消す。
     func resetLearning()
+    /// macOSの「ユーザ辞書」を読み直す。
+    /// - Returns: 読めなければfalse。
+    func reloadSystemDictionary() -> Bool
 }
 
 /// 学習も予測も単語の解析もしない変換器のための既定の実装。
@@ -73,4 +76,5 @@ extension KanaKanjiConverting {
     public func plausibility(of reading: String) -> Double? { nil }
     public func learn(_ prediction: Prediction) {}
     public func resetLearning() {}
+    public func reloadSystemDictionary() -> Bool { true }
 }
