@@ -1,7 +1,10 @@
 /// ローマ字の打ち間違いを、打鍵の列を直して訂正する。
 ///
-/// 直し方の候補を作り、読みの自然さを比べて選ぶ。打つたびに呼ばれるので、直近の打鍵だけを調べる。
+/// 直し方の候補を作り、読みの自然さを比べて選ぶ。時間がかかるので、調べ終えた部分は調べ直さない。
 struct TypoCorrector {
+    /// 調べる読みの数が上限に達した。続きは、もう一度呼ぶと調べる。
+    struct Incomplete: Error {}
+
     /// 末尾からこの打鍵数までは、続きしだいで直し方が変わるので調べ直す。
     private static let window = 8
     /// 読みがかなとして成り立っているときは、自然さがこれだけ上がる場合に限って直す。
@@ -31,26 +34,65 @@ struct TypoCorrector {
     /// 調べ終えた先頭部分の、打ったままの打鍵と、直した打鍵。かなの境目で終わる。
     private var settled: (typed: [Character], fixed: [Character]) = ([], [])
 
-    /// - Parameter plausibility: 読みの自然さ。大きいほど自然で、わからなければ nil。
-    /// - Returns: 直した読み。直すところがなければ nil。
-    mutating func correct(
-        _ source: KanaText, plausibility: (String) -> Double?
-    ) -> KanaText? {
+    /// 最後に調べた打鍵と、それを直した打鍵。
+    private var latest: (typed: [Character], fixed: [Character]) = ([], [])
+    /// 求めた自然さ。途中でやめたときに、続きから調べられるようにする。
+    private var scores: [String: Double?] = [:]
+
+    /// 直せる入力なら、その打鍵。
+    private static func correctableKeys(of source: KanaText) -> [Character]? {
         let typed = Array(source.keys)
         // 大文字があれば英単語を打っている。編集して打鍵と読みが合わなくなったものも扱わない。
-        guard !typed.contains(where: \.isUppercase), Self.parse(typed).kana == source.kana else {
+        guard !typed.contains(where: \.isUppercase), parse(typed).kana == source.kana else {
             return nil
         }
+        return typed
+    }
+
+    /// まだ調べ終えていない打鍵の数。
+    func unsettledCount(of source: KanaText) -> Int {
+        let typed = Array(source.keys)
+        return typed.count - (typed.starts(with: settled.typed) ? settled.typed.count : 0)
+    }
+
+    /// 新しく調べずに、前に見つけた間違いだけを直した読み。なければ nil。
+    func reapply(to source: KanaText) -> KanaText? {
+        guard latest.fixed != latest.typed, let typed = Self.correctableKeys(of: source),
+            typed.starts(with: latest.typed)
+        else { return nil }
+        return Self.parse(latest.fixed + typed.dropFirst(latest.typed.count))
+    }
+
+    /// - Parameters:
+    ///   - limit: 一度に自然さを求める読みの数。超えると Incomplete を投げる。
+    ///   - plausibility: 読みの自然さ。大きいほど自然で、わからなければ nil。
+    /// - Returns: 直した読み。直すところがなければ nil。
+    mutating func correct(
+        _ source: KanaText, limit: Int = .max, plausibility: (String) -> Double?
+    ) throws -> KanaText? {
+        guard let typed = Self.correctableKeys(of: source) else { return nil }
         if !typed.starts(with: settled.typed) { settled = ([], []) }
         var fixed = settled.fixed + typed.dropFirst(settled.typed.count)
         let start = settled.fixed.count
         let skipped = max(Self.parse(settled.fixed).kana.count - Self.contextCount, 0)
-        let score = { (kana: String) in plausibility(String(kana.dropFirst(skipped))) }
+        var known = scores
+        defer { scores = known }
+        var count = 0
+        let score = { (kana: String) throws -> Double? in
+            let reading = String(kana.dropFirst(skipped))
+            if let value = known[reading] { return value }
+            guard count < limit else { throw Incomplete() }
+            count += 1
+            let value = plausibility(reading)
+            known.updateValue(value, forKey: reading)
+            return value
+        }
         // 1 つ直すと、次の間違いが見つかることがある。
         for _ in 0..<2 {
-            guard let next = Self.fix(fixed, from: start, plausibility: score) else { break }
+            guard let next = try Self.fix(fixed, from: start, plausibility: score) else { break }
             fixed = next
         }
+        latest = (typed, fixed)
         let result = Self.parse(fixed)
         if let count = result.unitPositions.last(where: { $0 <= fixed.count - Self.window }),
             count > start, typed.count >= fixed.count - count,
@@ -64,16 +106,16 @@ struct TypoCorrector {
 
     /// start 以降にある間違いを 1 つ直す。
     private static func fix(
-        _ keys: [Character], from start: Int, plausibility: (String) -> Double?
-    ) -> [Character]? {
+        _ keys: [Character], from start: Int, plausibility: (String) throws -> Double?
+    ) throws -> [Character]? {
         func best(
             _ edits: [(keys: [Character], cost: Double)]
-        ) -> (keys: [Character], score: Double)? {
+        ) throws -> (keys: [Character], score: Double)? {
             var seen: Set<String> = [parse(keys).kana]
             var result: (keys: [Character], score: Double)?
             for edit in edits {
                 let kana = parse(edit.keys).kana
-                guard seen.insert(kana).inserted, let value = plausibility(kana) else { continue }
+                guard seen.insert(kana).inserted, let value = try plausibility(kana) else { continue }
                 let score = value - edit.cost
                 if score > result?.score ?? -.infinity { result = (edit.keys, score) }
             }
@@ -87,13 +129,14 @@ struct TypoCorrector {
             let edits = edits(of: keys, at: near).filter {
                 leftover(in: $0.keys, from: start).map { $0 > position + 2 } ?? true
             }
-            return best(edits)?.keys
+            return try best(edits)?.keys
         }
         // かなとして成り立っているので、ありがちな入れ替えだけを疑う。
         let swaps = swaps(of: keys, at: start..<keys.count).filter {
             leftover(in: $0.keys, from: start) == nil
         }
-        guard !swaps.isEmpty, let current = plausibility(parse(keys).kana), let found = best(swaps),
+        guard !swaps.isEmpty, let current = try plausibility(parse(keys).kana),
+            let found = try best(swaps),
             found.score - current >= requiredGain
         else { return nil }
         return found.keys

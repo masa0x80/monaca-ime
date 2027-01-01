@@ -9,8 +9,12 @@ import UniformTypeIdentifiers
 @objc(MonacaInputController)
 final class MonacaInputController: IMKInputController {
     private static let noReplacement = NSRange(location: NSNotFound, length: 0)
-    /// 打鍵がこの秒数だけ途切れたら、ライブ変換と予測をする。それぞれ 40〜70ms（打ち間違いを直すときはさらに長い）、約 20ms かかり、その間は次のキーを待たせる。
-    private static let typingPauseDelay = 0.05
+    /// 打ち間違いを調べるときに、続けて調べる読みの数。1 つ約 20ms かかり、その間は次のキーを待たせる。
+    private static let typoCorrectionLimit = 2
+    /// 入力を始めるたびに読み直す。
+    private var configuration = Configuration()
+    /// 最後にキーが押された時刻。
+    private var lastKeyTime: TimeInterval = 0
     private var session = InputSession(converter: Converter.shared)
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -20,6 +24,7 @@ final class MonacaInputController: IMKInputController {
         // 「英数」「かな」は 0x10（Ctrl+P）の文字を持ち、ターミナルでは上矢印相当になるので、アプリに渡さない。
         if event.keyCode == 102 || event.keyCode == 104 { return true }
         cancelPendingUpdate()
+        lastKeyTime = ProcessInfo.processInfo.systemUptime
         session.usesPrediction = Settings.isPredictionEnabled
         session.correctsTypos = Settings.isTypoCorrectionEnabled
         let wasComposing = session.isComposing
@@ -33,9 +38,8 @@ final class MonacaInputController: IMKInputController {
         }
         updateCandidatePanel(in: client)
         SystemShortcut.suspend(session.isComposing)
-        if needsLiveConversion || session.needsPredictions {
-            scheduleUpdate(after: Self.typingPauseDelay)
-        }
+        if !wasComposing, session.isComposing { configuration = Settings.configuration }
+        scheduleUpdate()
         return response.consumed
     }
 
@@ -43,8 +47,20 @@ final class MonacaInputController: IMKInputController {
         Settings.isLiveConversionEnabled && session.needsLiveConversion
     }
 
-    private func scheduleUpdate(after delay: TimeInterval) {
-        perform(#selector(updateAfterPause), with: nil, afterDelay: delay, inModes: [.common])
+    /// 残っている処理があれば、打鍵が途切れるのを待って行う。
+    private func scheduleUpdate() {
+        let pause: Int
+        if needsLiveConversion || session.needsPredictions || session.isTypoCorrectionOverdue {
+            pause = configuration.conversionDelay
+        } else if session.needsTypoCorrection {
+            pause = max(configuration.typoCorrectionDelay, configuration.conversionDelay)
+        } else {
+            return
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - lastKeyTime
+        perform(
+            #selector(updateAfterPause), with: nil,
+            afterDelay: max(Double(pause) / 1000 - elapsed, 0), inModes: [.common])
     }
 
     @objc private func updateAfterPause() {
@@ -52,12 +68,17 @@ final class MonacaInputController: IMKInputController {
         if needsLiveConversion {
             session.updateLiveConversion(leftContext: Self.leftContext(in: client))
             updateMarkedText(in: client)
-            // 続けて予測すると待たせる時間が延びるので、間に打たれたキーを先に受け取る。
-            if session.needsPredictions { scheduleUpdate(after: 0) }
         } else if session.needsPredictions {
             session.updatePredictions()
             updateCandidatePanel(in: client)
+        } else if session.needsTypoCorrection {
+            let shown = session.markedText
+            session.updateTypoCorrection(
+                leftContext: Self.leftContext(in: client), limit: Self.typoCorrectionLimit)
+            if session.markedText != shown { updateMarkedText(in: client) }
         }
+        // 続けて行うと待たせる時間が延びるので、間に打たれたキーを先に受け取る。
+        scheduleUpdate()
     }
 
     private func cancelPendingUpdate() {

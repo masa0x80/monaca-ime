@@ -15,3 +15,12 @@ func readsConfiguration(toml: String, expected: [Int32]) throws {
 func rejectsInvalidConfiguration(toml: String) {
     #expect(throws: (any Error).self) { try Configuration(toml: toml) }
 }
+
+@Test func readsDelays() throws {
+    let standard = try Configuration(toml: "")
+    #expect(standard.conversionDelay == 120)
+    #expect(standard.typoCorrectionDelay == 300)
+    let custom = try Configuration(toml: "conversion_delay_ms = 50\ntypo_correction_delay_ms = -1")
+    #expect(custom.conversionDelay == 50)
+    #expect(custom.typoCorrectionDelay == 0)
+}

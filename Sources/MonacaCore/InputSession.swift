@@ -154,18 +154,69 @@ public struct InputSession {
     /// 変換には時間がかかるため、handle(_:leftContext:) では行わず、打鍵の合間に呼んでもらう。
     public mutating func updateLiveConversion(leftContext: String) {
         guard needsLiveConversion else { return }
-        let reading = correctingTypos(in: composer.source).kana
+        let source = composer.source
+        let canCorrect = canCorrectTypos(in: source)
+        // 新しい間違いは時間をかけて調べるので、ここでは前に直したところだけを直す。
+        let reading = (canCorrect ? corrector.reapply(to: source) : nil)?.kana ?? source.kana
+        convertLive(reading, needsCorrection: canCorrect, leftContext: leftContext)
+    }
+
+    /// ライブ変換した読みの打ち間違いを、まだ調べていないか。
+    public var needsTypoCorrection: Bool {
+        selectedText == nil && live.needsCorrection(for: composer.kana)
+            && canCorrectTypos(in: composer.source)
+    }
+
+    /// 調べていない打鍵が溜まり、手が止まるのを待たずに調べたほうがよいか。
+    /// 溜めすぎると、変換の操作をしたときに長く待たせる。
+    public var isTypoCorrectionOverdue: Bool {
+        needsTypoCorrection
+            && corrector.unsettledCount(of: composer.source) >= Self.overdueKeyCount
+    }
+    private static let overdueKeyCount = 16
+
+    /// ライブ変換した読みの打ち間違いを調べ、見つかれば markedText に反映する。
+    ///
+    /// 長い読みでは時間がかかる。needsTypoCorrection が false になるまで、打鍵の合間に繰り返し呼んでもらう。
+    /// - Parameter limit: 一度に調べる読みの数。
+    public mutating func updateTypoCorrection(leftContext: String, limit: Int = .max) {
+        guard needsTypoCorrection else { return }
+        let source = composer.source
+        do {
+            let corrected = try corrector.correct(source, limit: limit) { [converter] in
+                converter.plausibility(of: $0)
+            }
+            let reading = (corrected ?? source).kana
+            guard live.finishCorrection(reading: reading) else { return }
+            convertLive(reading, needsCorrection: false, leftContext: leftContext)
+        } catch {
+            // 調べた分は覚えているので、次に続きから調べる。
+        }
+    }
+
+    private mutating func convertLive(
+        _ reading: String, needsCorrection: Bool, leftContext: String
+    ) {
         let candidate = converter.candidates(for: reading, leftContext: leftContext + before.text)
             .first { $0.readingCount == reading.count && !$0.text.isEmpty }
-        live.record(candidate?.text ?? reading, readingCount: composer.kana.count)
+        live.record(
+            candidate?.text ?? reading, readingCount: composer.kana.count,
+            convertedReading: reading, needsCorrection: needsCorrection)
     }
 
     /// 打ち間違いを直した読み。打ったままの読みは composer に残るので、Esc で戻せる。
     private mutating func correctingTypos(in source: KanaText) -> KanaText {
+        guard canCorrectTypos(in: source) else { return source }
+        let corrected = try? corrector.correct(source) { [converter] in
+            converter.plausibility(of: $0)
+        }
+        return corrected ?? source
+    }
+
+    private func canCorrectTypos(in source: KanaText) -> Bool {
         // 読みに戻したあとは、打ったとおりに変換したいとみなす。
         // 空白を挟んだ入力は「make run」のような英文のことが多く、ローマ字としては直せない。
-        guard correctsTypos, !live.isSuspended, !source.kana.contains(" ") else { return source }
-        return corrector.correct(source) { [converter] in converter.plausibility(of: $0) } ?? source
+        correctsTypos && !live.isSuspended && !source.kana.contains(" ")
     }
 
     /// - Parameter leftContext: 未確定文字の直前にある文字列。変換するときだけ呼ばれる。

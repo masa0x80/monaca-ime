@@ -6,11 +6,13 @@ import Testing
 private final class PlausibilityConverter: KanaKanjiConverting {
     var penalty = 20.0
     var learned: [String] = []
+    var checked: [String] = []
 
     func candidates(for reading: String, leftContext: String) -> [ConversionCandidate] {
         [ConversionCandidate(text: "【\(reading)】", readingCount: reading.count)]
     }
     func plausibility(of reading: String) -> Double? {
+        checked.append(reading)
         let pairs = zip(reading, reading.dropFirst()).map { "\($0)\($1)" }
         return -penalty * Double(pairs.filter { !"きょうもいいてんきです".contains($0) }.count)
     }
@@ -26,6 +28,7 @@ private func session(
     for character in input {
         _ = session.handle(.character(character))
         session.updateLiveConversion(leftContext: "")
+        session.updateTypoCorrection(leftContext: "")
     }
     return session
 }
@@ -98,4 +101,56 @@ func correctsTyposWhileTyping(input: String) {
 @Test func keepsEarlierCorrections() {
     let session = session(typing: "kyoumoiitneki" + "kyoumoiitneki")
     #expect(session.markedText == "【きょうもいいてんききょうもいいてんき】")
+}
+
+@Test func correctsTyposAfterPause() {
+    let converter = PlausibilityConverter()
+    var session = InputSession(converter: converter)
+    func type(_ input: String) {
+        for character in input {
+            _ = session.handle(.character(character))
+            session.updateLiveConversion(leftContext: "")
+        }
+    }
+    type("kyoumoiitneki")
+    // ライブ変換だけでは調べない。
+    #expect(session.markedText == "【きょうもいいtねき】")
+    #expect(converter.checked.isEmpty)
+    #expect(session.needsTypoCorrection)
+    // 少しずつ調べても、同じ読みは 1 度しか調べない。
+    var rounds = 0
+    while session.needsTypoCorrection, rounds < 1000 {
+        session.updateTypoCorrection(leftContext: "", limit: 2)
+        rounds += 1
+    }
+    #expect(rounds > 1)
+    #expect(session.markedText == "【きょうもいいてんき】")
+    #expect(Set(converter.checked).count == converter.checked.count)
+    // 続きを打っても、直したところは戻らない。
+    converter.checked = []
+    type("desu")
+    #expect(session.markedText == "【きょうもいいてんきです】")
+    #expect(converter.checked.isEmpty)
+    _ = session.handle(.controlSpace)
+    #expect(session.selectedText == "【きょうもいいてんきです】")
+}
+
+@Test func typoCorrectionBecomesOverdue() {
+    var session = InputSession(converter: PlausibilityConverter())
+    func type(_ input: String) {
+        for character in input { _ = session.handle(.character(character)) }
+        session.updateLiveConversion(leftContext: "")
+    }
+    type("kyoumoiitenki")
+    #expect(!session.isTypoCorrectionOverdue)
+    type("desu")
+    #expect(session.isTypoCorrectionOverdue)
+    session.updateTypoCorrection(leftContext: "")
+    #expect(!session.isTypoCorrectionOverdue)
+    // 調べ終えた部分は数えない。
+    type("yo")
+    #expect(session.needsTypoCorrection)
+    #expect(!session.isTypoCorrectionOverdue)
+    session.correctsTypos = false
+    #expect(!session.needsTypoCorrection)
 }
